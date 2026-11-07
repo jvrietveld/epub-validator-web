@@ -1,0 +1,22 @@
+services:
+  epub-validator:
+    image: epub-validator-web:latest
+    build: .
+    container_name: epub-validator
+    restart: unless-stopped
+    ports:
+      - "8080:8080"           # host:container - pas de linkerkant aan naar wens
+    environment:
+      EpubService__MaxUploadMegabytes: "200"
+      EpubService__RetentionMinutes: "60"
+    volumes:
+      - epub-work:/data/work
+    healthcheck:
+      # Het aspnet-image heeft geen curl/wget; bash' /dev/tcp volstaat voor een simpele check.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ok <&3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  epub-work:
