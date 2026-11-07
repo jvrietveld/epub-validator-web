@@ -1,0 +1,58 @@
+name: Docker image
+
+# Bouwt het image en pusht het naar de eigen registry.
+# Benodigde repository-secrets (Settings -> Secrets and variables -> Actions):
+#   REGISTRY_USERNAME  gebruikersnaam voor register.vanrietveld.eu
+#   REGISTRY_PASSWORD  wachtwoord voor register.vanrietveld.eu
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  REGISTRY: register.vanrietveld.eu
+  IMAGE_NAME: epub-validator-web
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Docker Buildx instellen
+        uses: docker/setup-buildx-action@v3
+
+      - name: Inloggen op registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Tags en labels bepalen
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Image bouwen en pushen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

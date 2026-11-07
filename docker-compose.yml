@@ -1,6 +1,6 @@
 services:
   epub-validator:
-    image: epub-validator-web:latest
+    image: register.vanrietveld.eu/epub-validator-web:latest
     build: .
     container_name: epub-validator
     restart: unless-stopped

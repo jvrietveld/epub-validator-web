@@ -27,7 +27,28 @@ Er zijn nog steeds geen externe NuGet-pakketten nodig.
 
 ## Uitrollen op een Ubuntu-server
 
-### Optie A — bouwen op de server (aanbevolen)
+### Via de eigen registry (aanbevolen)
+
+Bij elke push naar `main` bouwt GitHub Actions
+(`.github/workflows/docker-image.yml`) het image voor `linux/amd64` en pusht het naar
+`register.vanrietveld.eu/epub-validator-web` met de tags `latest` en `sha-<commit>`.
+Een git-tag `v1.2.3` levert daarnaast de tags `1.2.3` en `1.2` op. Starten kan ook
+handmatig via *Actions → Docker image → Run workflow*.
+
+Eenmalig instellen: zet de repository-secrets `REGISTRY_USERNAME` en
+`REGISTRY_PASSWORD` (Settings → Secrets and variables → Actions).
+
+Op de server, met alleen `docker-compose.yml` in een map:
+
+```bash
+docker login register.vanrietveld.eu
+```
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### Optie A — bouwen op de server
 
 Kopieer de map naar de server en bouw daar. Zo krijg je automatisch een image
 voor de juiste processorarchitectuur (amd64/arm64).
