@@ -8,8 +8,19 @@ Webservice rond de bestaande EpubValidator-engine. Via een webpagina upload je
 3. **hernoemd** naar `[schrijver]-[titel]-[jaartal]-[epub-versie].epub`
    (bijv. `Multatuli-Max Havelaar-1860-epub3.epub`),
 
-waarna je het resultaat direct downloadt. Een bestand dat al conform is, wordt
-alleen hernoemd. Resultaten worden na 60 minuten automatisch verwijderd.
+waarna je het resultaat direct downloadt als zip met daarin
+
+- het boek (`…-epub3.epub`),
+- de cover-afbeelding uit het boek (`…-epub3.jpg`/`.png`, als het boek er een heeft), en
+- een log van de verwerking (`…-epub3-log.txt`: metadata, bevindingen en conversiestappen).
+
+Een bestand dat al conform is, wordt alleen hernoemd. Upload je hetzelfde boek
+opnieuw, dan vervangt de nieuwe zip de vorige, zodat er geen dubbele ontstaan.
+Resultaten worden na 60 minuten automatisch verwijderd.
+
+De cover wordt gezocht via `properties="cover-image"` (EPUB 3), `<meta name="cover">`
+(EPUB 2), de coverpagina uit de `<guide>` en als laatste een afbeelding met
+"cover" in de naam.
 
 ## Projectstructuur
 
@@ -32,7 +43,9 @@ Er zijn nog steeds geen externe NuGet-pakketten nodig.
 Bij elke push naar `main` bouwt GitHub Actions
 (`.github/workflows/docker-image.yml`) het image voor `linux/amd64` en pusht het naar
 `register.vanrietveld.eu/epub-validator-web` met de tags `latest` en `sha-<commit>`.
-Een git-tag `v1.2.3` levert daarnaast de tags `1.2.3` en `1.2` op. Starten kan ook
+Een git-tag `v1.2.3` levert daarnaast de tags `1.2.3` en `1.2` op. Het
+versienummer staat ook in `src/EpubValidator.Web/EpubValidator.Web.csproj`
+(`<Version>`) en onderaan de webpagina. Starten kan ook
 handmatig via *Actions → Docker image → Run workflow*.
 
 Eenmalig instellen: zet de repository-secrets `REGISTRY_USERNAME` en
@@ -128,7 +141,8 @@ eigen netwerk/VPN.
 |---|---|---|
 | `GET` | `/` | Uploadpagina |
 | `POST` | `/api/process` | multipart: `file` (epub), optioneel `mode=validate` voor alleen valideren |
-| `GET` | `/api/download/{id}` | Download van het resultaat met de nieuwe bestandsnaam |
+| `GET` | `/api/download/{id}` | Zip met boek, cover en log, met de nieuwe bestandsnaam |
+| `GET` | `/api/cover/{id}` | Voorvertoning van de cover-afbeelding |
 | `GET` | `/health` | Health check |
 
 Voorbeeld vanaf de commandline:

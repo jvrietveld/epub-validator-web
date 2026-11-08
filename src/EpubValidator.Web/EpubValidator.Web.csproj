@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>EpubValidator.Web</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

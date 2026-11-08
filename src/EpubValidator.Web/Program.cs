@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Http.Features;
 // EpubValidator.Web - webservice rond de bestaande EpubValidator-engine.
 //   GET  /                     uploadpagina (wwwroot/index.html)
 //   POST /api/process          multipart: file=<epub>, mode=convert|validate
-//   GET  /api/download/{id}    download van het (geconverteerde/hernoemde) bestand
+//   GET  /api/download/{id}    zip met het (geconverteerde/hernoemde) boek, de cover en het log
+//   GET  /api/cover/{id}       voorvertoning van de cover-afbeelding
 //   GET  /health               eenvoudige health check
 // ---------------------------------------------------------------------------
 
@@ -31,7 +32,8 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/config", () => Results.Ok(new
 {
     maxUploadMegabytes = options.MaxUploadMegabytes,
-    retentionMinutes = options.RetentionMinutes
+    retentionMinutes = options.RetentionMinutes,
+    version = EpubProcessingService.AppVersion
 }));
 
 app.MapPost("/api/process", async (HttpRequest request, EpubProcessingService service, ILogger<Program> logger, CancellationToken ct) =>
@@ -78,8 +80,19 @@ app.MapGet("/api/download/{jobId}", (string jobId, EpubProcessingService service
 {
     var download = service.GetDownload(jobId);
     return download is { } d
-        ? Results.File(d.Path, "application/epub+zip", d.FileName)
+        ? Results.File(d.Path, "application/zip", d.FileName)
         : Results.NotFound(new { error = "Bestand niet (meer) beschikbaar." });
+});
+
+app.MapGet("/api/cover/{jobId}", (string jobId, EpubProcessingService service, HttpContext http) =>
+{
+    if (service.GetCover(jobId) is not { } c || CoverExtractor.MediaTypeFor(c.FileName) is not { } mediaType)
+        return Results.NotFound();
+
+    // De afbeelding komt uit een onbekend boek; een SVG mag nooit scripts uitvoeren op dit domein.
+    http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    return Results.File(c.Path, mediaType);
 });
 
 app.Run();

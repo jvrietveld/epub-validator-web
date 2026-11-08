@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
@@ -36,13 +38,30 @@ public sealed record ProcessResponse(
     MetadataDto Metadata,
     IReadOnlyList<IssueDto> IssuesBefore,
     IReadOnlyList<string> ConversionNotes,
-    IReadOnlyList<IssueDto> IssuesAfter);
+    IReadOnlyList<IssueDto> IssuesAfter)
+{
+    /// <summary>Naam van het zip-bestand met boek, cover en log.</summary>
+    public string? PackageName { get; init; }
+
+    /// <summary>Naam van de cover-afbeelding in de zip, of null als het boek geen cover heeft.</summary>
+    public string? CoverName { get; init; }
+
+    /// <summary>URL voor een voorvertoning van de cover.</summary>
+    public string? CoverUrl { get; init; }
+
+    /// <summary>Naam van het conversielog in de zip.</summary>
+    public string? LogName { get; init; }
+
+    /// <summary>Aantal eerdere resultaten met dezelfde zip-naam die zijn vervangen.</summary>
+    public int ReplacedPrevious { get; init; }
+}
 
 /// <summary>
 /// Webvariant van de oorspronkelijke Program.cs: valideert een geüpload bestand,
 /// converteert het zo nodig naar EPUB 3 en geeft het de standaardnaam
-/// [schrijver]-[titel]-[jaartal]-[epub-versie].epub. De engine zelf
-/// (EpubValidatorEngine / EpubConverter / EpubFileNaming) is ongewijzigd.
+/// [schrijver]-[titel]-[jaartal]-[epub-versie].epub. Het resultaat wordt als zip
+/// aangeboden met daarin het boek, de cover-afbeelding en een log van de verwerking.
+/// De engine zelf (EpubValidatorEngine / EpubConverter / EpubFileNaming) is ongewijzigd.
 /// </summary>
 public sealed partial class EpubProcessingService
 {
@@ -50,8 +69,16 @@ public sealed partial class EpubProcessingService
     private const string OutputDirName = "out";
     private const string JobInfoFileName = "job.json";
 
+    public static readonly string AppVersion =
+        (typeof(EpubProcessingService).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion ?? "0.0.0")
+        .Split('+')[0];
+
     private readonly EpubServiceOptions _options;
     private readonly ILogger<EpubProcessingService> _logger;
+    private readonly object _jobLock = new();
 
     public EpubProcessingService(IOptions<EpubServiceOptions> options, ILogger<EpubProcessingService> logger)
     {
@@ -75,74 +102,15 @@ public sealed partial class EpubProcessingService
             await upload.CopyToAsync(fs, ct);
         }
 
-        // EpubFileNaming gebruikt de bestandsnaam van de invoer als terugval voor de
-        // titel; daarom geven we de oorspronkelijke uploadnaam mee, niet "input.epub".
-        var namingSource = Path.Combine(outDir, SafeOriginalName(originalFileName));
-
         try
         {
-            var result = EpubValidatorEngine.Validate(inputPath);
-            var before = ToDtos(result);
-            var metadata = new MetadataDto(result.Creator, result.Title, result.PublicationYear, result.PackageVersion);
-
-            if (result.IsEpub3Compliant)
-            {
-                // Al conform: alleen hernoemen naar de standaardnaam.
-                var name = EpubFileNaming.BuildFileName(namingSource, result, result.PackageVersion ?? "3.0");
-                File.Move(inputPath, Path.Combine(outDir, name));
-                SaveJobInfo(jobDir, name);
-                return new ProcessResponse(jobId, originalFileName, "compliant",
-                    "Het bestand is al conform EPUB 3 en is hernoemd naar de standaardnaam.",
-                    true, false, true, name, DownloadUrl(jobId), metadata, before, [], []);
-            }
-
-            if (!convert)
+            var (response, bookPath) = Evaluate(jobId, inputPath, outDir, originalFileName, convert);
+            if (bookPath is null)
             {
                 DeleteQuietly(jobDir);
-                return new ProcessResponse(jobId, originalFileName, "not-compliant",
-                    "Het bestand is niet (volledig) conform EPUB 3. Conversie is overgeslagen (alleen valideren).",
-                    false, false, false, null, null, metadata, before, [], []);
+                return response;
             }
-
-            if (!result.CanAttemptConversion)
-            {
-                DeleteQuietly(jobDir);
-                return new ProcessResponse(jobId, originalFileName, "broken",
-                    "Automatische conversie is niet mogelijk: het bestand is te ernstig beschadigd " +
-                    "(bijvoorbeeld een ontbrekende of onleesbare container.xml of package-document).",
-                    false, false, false, null, null, metadata, before, [], []);
-            }
-
-            // Het resultaat van de conversie is per definitie EPUB 3.
-            var outputName = EpubFileNaming.BuildFileName(namingSource, result, "3.0");
-            var outputPath = Path.Combine(outDir, outputName);
-
-            List<string> notes;
-            try
-            {
-                notes = EpubConverter.Convert(inputPath, outputPath, result);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Conversie mislukt voor {File}", originalFileName);
-                DeleteQuietly(jobDir);
-                return new ProcessResponse(jobId, originalFileName, "error",
-                    $"Conversie mislukt: {ex.Message}",
-                    false, false, false, null, null, metadata, before, [], []);
-            }
-
-            File.Delete(inputPath);
-            var revalidated = EpubValidatorEngine.Validate(outputPath);
-            var after = ToDtos(revalidated);
-            SaveJobInfo(jobDir, outputName);
-
-            return revalidated.IsEpub3Compliant
-                ? new ProcessResponse(jobId, originalFileName, "converted",
-                    "Het bestand is geconverteerd en is nu conform EPUB 3.",
-                    false, true, true, outputName, DownloadUrl(jobId), metadata, before, notes, after)
-                : new ProcessResponse(jobId, originalFileName, "converted-with-issues",
-                    "Het bestand is geconverteerd, maar er resteren problemen die niet automatisch opgelost konden worden.",
-                    false, true, false, outputName, DownloadUrl(jobId), metadata, before, notes, after);
+            return Package(jobId, jobDir, bookPath, response);
         }
         catch
         {
@@ -151,21 +119,206 @@ public sealed partial class EpubProcessingService
         }
     }
 
-    /// <summary>Geeft het pad en de downloadnaam van een resultaat, of null als het niet (meer) bestaat.</summary>
-    public (string Path, string FileName)? GetDownload(string jobId)
+    /// <summary>Valideren, zo nodig converteren en hernoemen. Geeft het pad van het resulterende boek, of null.</summary>
+    private (ProcessResponse Response, string? BookPath) Evaluate(
+        string jobId, string inputPath, string outDir, string originalFileName, bool convert)
+    {
+        // EpubFileNaming gebruikt de bestandsnaam van de invoer als terugval voor de
+        // titel; daarom geven we de oorspronkelijke uploadnaam mee, niet "input.epub".
+        var namingSource = Path.Combine(outDir, SafeOriginalName(originalFileName));
+
+        var result = EpubValidatorEngine.Validate(inputPath);
+        var before = ToDtos(result);
+        var metadata = new MetadataDto(result.Creator, result.Title, result.PublicationYear, result.PackageVersion);
+
+        if (result.IsEpub3Compliant)
+        {
+            // Al conform: alleen hernoemen naar de standaardnaam.
+            var name = EpubFileNaming.BuildFileName(namingSource, result, result.PackageVersion ?? "3.0");
+            var path = Path.Combine(outDir, name);
+            File.Move(inputPath, path);
+            return (new ProcessResponse(jobId, originalFileName, "compliant",
+                "Het bestand is al conform EPUB 3 en is hernoemd naar de standaardnaam.",
+                true, false, true, name, null, metadata, before, [], []), path);
+        }
+
+        if (!convert)
+        {
+            return (new ProcessResponse(jobId, originalFileName, "not-compliant",
+                "Het bestand is niet (volledig) conform EPUB 3. Conversie is overgeslagen (alleen valideren).",
+                false, false, false, null, null, metadata, before, [], []), null);
+        }
+
+        if (!result.CanAttemptConversion)
+        {
+            return (new ProcessResponse(jobId, originalFileName, "broken",
+                "Automatische conversie is niet mogelijk: het bestand is te ernstig beschadigd " +
+                "(bijvoorbeeld een ontbrekende of onleesbare container.xml of package-document).",
+                false, false, false, null, null, metadata, before, [], []), null);
+        }
+
+        // Het resultaat van de conversie is per definitie EPUB 3.
+        var outputName = EpubFileNaming.BuildFileName(namingSource, result, "3.0");
+        var outputPath = Path.Combine(outDir, outputName);
+
+        List<string> notes;
+        try
+        {
+            notes = EpubConverter.Convert(inputPath, outputPath, result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Conversie mislukt voor {File}", originalFileName);
+            return (new ProcessResponse(jobId, originalFileName, "error",
+                $"Conversie mislukt: {StripPaths(ex.Message)}",
+                false, false, false, null, null, metadata, before, [], []), null);
+        }
+
+        File.Delete(inputPath);
+        var revalidated = EpubValidatorEngine.Validate(outputPath);
+        var after = ToDtos(revalidated);
+
+        var response = revalidated.IsEpub3Compliant
+            ? new ProcessResponse(jobId, originalFileName, "converted",
+                "Het bestand is geconverteerd en is nu conform EPUB 3.",
+                false, true, true, outputName, null, metadata, before, notes, after)
+            : new ProcessResponse(jobId, originalFileName, "converted-with-issues",
+                "Het bestand is geconverteerd, maar er resteren problemen die niet automatisch opgelost konden worden.",
+                false, true, false, outputName, null, metadata, before, notes, after);
+        return (response, outputPath);
+    }
+
+    /// <summary>
+    /// Haalt de cover uit het boek, schrijft het log en verpakt alles in één zip.
+    /// Een eerder resultaat met dezelfde zip-naam wordt verwijderd, zodat er geen dubbele ontstaan.
+    /// </summary>
+    private ProcessResponse Package(string jobId, string jobDir, string bookPath, ProcessResponse response)
+    {
+        var outDir = Path.GetDirectoryName(bookPath)!;
+        var bookName = Path.GetFileName(bookPath);
+        var baseName = Path.GetFileNameWithoutExtension(bookName);
+
+        string? coverName = null;
+        var cover = CoverExtractor.Extract(bookPath);
+        if (cover is not null)
+        {
+            coverName = baseName + cover.Extension;
+            File.WriteAllBytes(Path.Combine(outDir, coverName), cover.Data);
+        }
+
+        var logName = baseName + "-log.txt";
+        var packageName = baseName + ".zip";
+        var packagePath = Path.Combine(outDir, packageName);
+
+        using (var zip = ZipFile.Open(packagePath, ZipArchiveMode.Create))
+        {
+            // Een epub en een afbeelding zijn zelf al gecomprimeerd.
+            zip.CreateEntryFromFile(bookPath, bookName, CompressionLevel.NoCompression);
+            if (coverName is not null)
+                zip.CreateEntryFromFile(Path.Combine(outDir, coverName), coverName, CompressionLevel.NoCompression);
+
+            var entry = zip.CreateEntry(logName, CompressionLevel.Optimal);
+            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            writer.Write(BuildLog(response, bookName, coverName));
+        }
+
+        // Het losse boek is nu overbodig; de cover blijft staan voor de voorvertoning.
+        File.Delete(bookPath);
+
+        int replaced;
+        lock (_jobLock)
+        {
+            replaced = RemoveJobsWithPackage(packageName, exceptJobId: jobId);
+            SaveJobInfo(jobDir, new JobInfo(packageName, coverName));
+        }
+        if (replaced > 0)
+            _logger.LogInformation("{Count} eerder resultaat/resultaten voor {Package} vervangen", replaced, packageName);
+
+        return response with
+        {
+            DownloadUrl = DownloadUrl(jobId),
+            PackageName = packageName,
+            CoverName = coverName,
+            CoverUrl = coverName is null ? null : $"api/cover/{jobId}",
+            LogName = logName,
+            ReplacedPrevious = replaced,
+        };
+    }
+
+    private int RemoveJobsWithPackage(string packageName, string exceptJobId)
+    {
+        var removed = 0;
+        foreach (var dir in Directory.EnumerateDirectories(_options.WorkDirectory))
+        {
+            if (Path.GetFileName(dir) == exceptJobId) continue;
+            var info = LoadJobInfo(dir);
+            if (info is not null && string.Equals(info.OutputName, packageName, StringComparison.OrdinalIgnoreCase))
+            {
+                DeleteQuietly(dir);
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    private static string BuildLog(ProcessResponse r, string bookName, string? coverName)
+    {
+        var sb = new StringBuilder();
+        void Line(string text = "") => sb.Append(text).Append("\r\n");
+        void Issues(string title, IReadOnlyList<IssueDto> issues)
+        {
+            Line(title);
+            if (issues.Count == 0) Line("  Geen bevindingen.");
+            foreach (var i in issues) Line($"  [{i.Severity.ToUpperInvariant()}] {i.Code}: {i.Message}");
+            Line();
+        }
+
+        Line($"EpubValidator Web {AppVersion} - verwerkingslog");
+        Line(new string('=', 60));
+        Line($"Datum/tijd     : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+        Line($"Origineel      : {r.OriginalName}");
+        Line($"Resultaat      : {bookName}");
+        Line($"Cover          : {coverName ?? "geen cover-afbeelding gevonden"}");
+        Line($"Status         : {r.Status}");
+        Line($"Samenvatting   : {r.Summary}");
+        Line();
+        Line("Metadata");
+        Line($"  Schrijver    : {r.Metadata.Creator ?? "-"}");
+        Line($"  Titel        : {r.Metadata.Title ?? "-"}");
+        Line($"  Jaartal      : {r.Metadata.Year ?? "-"}");
+        Line($"  Bronversie   : {(r.Metadata.SourceVersion is { } v ? "EPUB " + v : "-")}");
+        Line();
+        Issues("Bevindingen origineel", r.IssuesBefore);
+        if (r.Converted)
+        {
+            Line("Uitgevoerde conversiestappen");
+            if (r.ConversionNotes.Count == 0) Line("  Geen.");
+            foreach (var n in r.ConversionNotes) Line($"  - {n}");
+            Line();
+            Issues("Bevindingen na conversie", r.IssuesAfter);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Geeft het pad en de downloadnaam van de zip, of null als die niet (meer) bestaat.</summary>
+    public (string Path, string FileName)? GetDownload(string jobId) =>
+        GetJobFile(jobId, info => info.OutputName);
+
+    /// <summary>Geeft het pad en de naam van de cover-afbeelding, of null.</summary>
+    public (string Path, string FileName)? GetCover(string jobId) =>
+        GetJobFile(jobId, info => info.CoverName);
+
+    private (string Path, string FileName)? GetJobFile(string jobId, Func<JobInfo, string?> select)
     {
         if (!JobIdRegex().IsMatch(jobId)) return null;
 
         var jobDir = Path.Combine(_options.WorkDirectory, jobId);
-        var infoPath = Path.Combine(jobDir, JobInfoFileName);
-        if (!File.Exists(infoPath)) return null;
-
-        var info = JsonSerializer.Deserialize<JobInfo>(File.ReadAllText(infoPath));
-        if (info?.OutputName is null) return null;
+        var name = LoadJobInfo(jobDir) is { } info ? select(info) : null;
+        if (name is null) return null;
 
         // De naam komt uit ons eigen job.json, maar we laten nooit iets buiten de jobmap toe.
-        var path = Path.Combine(jobDir, OutputDirName, Path.GetFileName(info.OutputName));
-        return File.Exists(path) ? (path, info.OutputName) : null;
+        var path = Path.Combine(jobDir, OutputDirName, Path.GetFileName(name));
+        return File.Exists(path) ? (path, name) : null;
     }
 
     /// <summary>Verwijdert jobmappen die ouder zijn dan de bewaartermijn.</summary>
@@ -202,8 +355,21 @@ public sealed partial class EpubProcessingService
     private string StripPaths(string message) =>
         message.Replace(_options.WorkDirectory, "…");
 
-    private static void SaveJobInfo(string jobDir, string outputName) =>
-        File.WriteAllText(Path.Combine(jobDir, JobInfoFileName), JsonSerializer.Serialize(new JobInfo(outputName)));
+    private static void SaveJobInfo(string jobDir, JobInfo info) =>
+        File.WriteAllText(Path.Combine(jobDir, JobInfoFileName), JsonSerializer.Serialize(info));
+
+    private static JobInfo? LoadJobInfo(string jobDir)
+    {
+        try
+        {
+            var path = Path.Combine(jobDir, JobInfoFileName);
+            return File.Exists(path) ? JsonSerializer.Deserialize<JobInfo>(File.ReadAllText(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            return null;
+        }
+    }
 
     private void DeleteQuietly(string dir)
     {
@@ -211,7 +377,8 @@ public sealed partial class EpubProcessingService
         catch (Exception ex) { _logger.LogDebug(ex, "Kon {Dir} niet verwijderen", dir); }
     }
 
-    private sealed record JobInfo(string OutputName);
+    /// <summary>OutputName is de naam van de zip; CoverName die van de losse cover-afbeelding.</summary>
+    private sealed record JobInfo(string OutputName, string? CoverName = null);
 
     [GeneratedRegex("^[0-9a-f]{32}$")]
     private static partial Regex JobIdRegex();

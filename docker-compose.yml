@@ -9,6 +9,7 @@ services:
     environment:
       EpubService__MaxUploadMegabytes: "200"
       EpubService__RetentionMinutes: "60"
+      TZ: "Europe/Amsterdam"   # tijdstempel in het log
     volumes:
       - epub-work:/data/work
     healthcheck:

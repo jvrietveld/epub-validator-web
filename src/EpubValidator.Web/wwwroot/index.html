@@ -89,6 +89,9 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 .badge.busy { background: var(--surface-2); color: var(--muted); }
 .summary { margin: 8px 0 0; color: var(--muted); }
 .output { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.output .cover { width: 64px; height: 92px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); flex: none; }
+.output .info { flex: 1 1 260px; display: grid; gap: 6px; min-width: 0; }
+.contents { font-size: .85rem; color: var(--muted); margin: 0; }
 .output .name { font: .92rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); padding: 6px 10px; border-radius: 8px; word-break: break-all; flex: 1 1 260px; }
 .btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -126,7 +129,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
 <body>
 <main>
   <h1>EPUB Validator</h1>
-  <p class="lead">Upload een of meer epub-bestanden. Ze worden gecontroleerd tegen EPUB 3, zo nodig geconverteerd en hernoemd naar <code>schrijver-titel-jaartal-epub3.epub</code>.</p>
+  <p class="lead">Upload een of meer epub-bestanden. Ze worden gecontroleerd tegen EPUB 3, zo nodig geconverteerd en hernoemd naar <code>schrijver-titel-jaartal-epub3.epub</code>. Je downloadt een zip met het boek, de cover-afbeelding en een log van de verwerking.</p>
 
   <label class="drop" id="drop">
     <input type="file" id="fileInput" accept=".epub,application/epub+zip" multiple>
@@ -149,6 +152,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
   <footer>
     Bestanden worden alleen tijdelijk bewaard en na <span id="retention">60</span> minuten automatisch verwijderd.
     Dit is een pragmatische validator voor de belangrijkste structurele eisen van EPUB 3; voor een uitputtende controle gebruikt u EPUBCheck.
+    <span id="version"></span>
   </footer>
 </main>
 
@@ -165,6 +169,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     maxMb = cfg.maxUploadMegabytes;
     document.getElementById('maxSize').textContent = cfg.maxUploadMegabytes;
     document.getElementById('retention').textContent = cfg.retentionMinutes;
+    if (cfg.version) document.getElementById('version').textContent = 'Versie ' + cfg.version + '.';
   }).catch(() => {});
 
   const STATUS = {
@@ -200,10 +205,19 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     card.append(el('p', { class: 'summary' }, data.summary));
 
     if (data.downloadUrl) {
+      // Een nieuwere upload van hetzelfde boek vervangt de oude zip; haal de oude kaart weg.
+      for (const other of results.querySelectorAll('[data-package]')) {
+        if (other !== card && other.dataset.package.toLowerCase() === data.packageName.toLowerCase()) other.remove();
+      }
       card.dataset.download = data.downloadUrl;
+      card.dataset.package = data.packageName;
+      const contents = [data.outputName, data.coverName || null, data.logName].filter(Boolean);
       card.append(el('div', { class: 'output' },
-        el('span', { class: 'name', title: 'Nieuwe bestandsnaam' }, data.outputName),
-        el('a', { class: 'btn', href: data.downloadUrl, download: data.outputName }, 'Downloaden')));
+        data.coverUrl ? el('img', { class: 'cover', src: data.coverUrl, alt: 'Cover', loading: 'lazy' }) : null,
+        el('div', { class: 'info' },
+          el('span', { class: 'name', title: 'Nieuwe bestandsnaam' }, data.packageName),
+          el('p', { class: 'contents' }, 'Bevat: ' + contents.join(' · ') + (data.coverName ? '' : ' (geen cover gevonden)'))),
+        el('a', { class: 'btn', href: data.downloadUrl, download: data.packageName }, 'Download zip')));
     }
 
     const det = el('details', data.status === 'compliant' || data.status === 'converted' ? {} : { open: '' },
