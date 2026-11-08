@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---- build ---------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+# De build draait altijd op de architectuur van de bouwmachine; de uitvoer is
+# platformonafhankelijk (UseAppHost=false), dus geen trage emulatie nodig voor arm64.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
 COPY NuGet.Config ./

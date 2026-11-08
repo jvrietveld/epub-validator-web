@@ -25,6 +25,9 @@ jobs:
       - name: Code ophalen
         uses: actions/checkout@v4
 
+      - name: QEMU instellen (voor arm64)
+        uses: docker/setup-qemu-action@v3
+
       - name: Docker Buildx instellen
         uses: docker/setup-buildx-action@v3
 
@@ -60,7 +63,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
