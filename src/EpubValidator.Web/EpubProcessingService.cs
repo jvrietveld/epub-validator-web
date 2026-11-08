@@ -212,10 +212,11 @@ public sealed partial class EpubProcessingService
 
         using (var zip = ZipFile.Open(packagePath, ZipArchiveMode.Create))
         {
-            // Een epub en een afbeelding zijn zelf al gecomprimeerd.
-            zip.CreateEntryFromFile(bookPath, bookName, CompressionLevel.NoCompression);
+            // Bewust overal deflate: Archiefhulpprogramma op macOS blijft hangen op grotere
+            // ongecomprimeerde ("stored") entries, ook al is de zip technisch correct.
+            zip.CreateEntryFromFile(bookPath, bookName, CompressionLevel.Optimal);
             if (coverName is not null)
-                zip.CreateEntryFromFile(Path.Combine(outDir, coverName), coverName, CompressionLevel.NoCompression);
+                zip.CreateEntryFromFile(Path.Combine(outDir, coverName), coverName, CompressionLevel.Optimal);
 
             var entry = zip.CreateEntry(logName, CompressionLevel.Optimal);
             using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
