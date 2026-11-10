@@ -16,6 +16,9 @@ namespace EpubValidator;
 ///     van het bestaande NCX-bestand (indien aanwezig) en voegt dit toe aan
 ///     manifest en spine.
 ///  6. Zorgt dat unique-identifier correct verwijst naar een dc:identifier.
+///  6b. Corrigeert media-types in het manifest die niet bij de extensie passen en
+///     herstelt verwijzingen in XHTML/CSS naar ontbrekende bestanden (bv. fonts die
+///     in een andere map staan). Beide laten Send to Kindle het boek weigeren.
 ///  7. Herschrijft het archief met een correcte OCF-structuur
 ///     (mimetype als eerste, ongecomprimeerde entry).
 ///
@@ -44,8 +47,11 @@ public static class EpubConverter
 
         // 1. Versie bijwerken.
         var oldVersion = (string?)package.Attribute("version") ?? "(onbekend)";
-        package.SetAttributeValue("version", "3.0");
-        notes.Add($"Package-versie gewijzigd van '{oldVersion}' naar '3.0'.");
+        if (!oldVersion.StartsWith('3'))
+        {
+            package.SetAttributeValue("version", "3.0");
+            notes.Add($"Package-versie gewijzigd van '{oldVersion}' naar '3.0'.");
+        }
 
         var metadata = package.Element(EpubXml.Opf + "metadata");
         if (metadata == null)
@@ -65,10 +71,15 @@ public static class EpubConverter
         }
 
         // 3. Clean up incomplete manifest items and invalid spine references.
-        CleanManifestAndSpine(package, notes);
+        CleanManifestAndSpine(sourceArchive, package, opfDir, notes);
 
         // 4. unique-identifier repareren indien nodig.
         EnsureUniqueIdentifier(package, metadata, notes);
+
+        // 4b. Verkeerde media-types en verwijzingen naar ontbrekende bestanden repareren
+        //     (beide redenen waarom Send to Kindle een boek weigert).
+        FixManifestMediaTypes(package, notes);
+        var rewrittenEntries = RepairResourceReferences(sourceArchive, package, opfDir, notes);
 
         // 5. Navigatiedocument genereren indien nodig.
         string? navFileName = null;
@@ -107,12 +118,152 @@ public static class EpubConverter
         }
 
         // Nieuw archief samenstellen.
-        WriteConvertedArchive(sourceArchive, outputPath, result.OpfPath, opf, navFileName, navContent);
+        WriteConvertedArchive(sourceArchive, outputPath, result.OpfPath, opf, rewrittenEntries, navFileName, navContent);
 
         return notes;
     }
 
-    private static void CleanManifestAndSpine(XElement package, List<string> notes)
+    private static void FixManifestMediaTypes(XElement package, List<string> notes)
+    {
+        var manifest = package.Element(EpubXml.Opf + "manifest");
+        if (manifest == null) return;
+
+        foreach (var item in manifest.Elements(EpubXml.Opf + "item"))
+        {
+            var href = (string?)item.Attribute("href");
+            var mediaType = (string?)item.Attribute("media-type");
+            if (string.IsNullOrWhiteSpace(href)) continue;
+
+            if (EpubResources.CorrectMediaType(href, mediaType) is { } correct)
+            {
+                item.SetAttributeValue("media-type", correct);
+                notes.Add($"Media-type van '{href}' gecorrigeerd van '{mediaType}' naar '{correct}'.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Herstelt verwijzingen in XHTML- en CSS-bestanden naar bestanden die niet in het archief staan.
+    ///
+    /// Staat er precies één bestand met dezelfde naam elders in het boek (bv. een font dat in
+    /// "Misc/" staat terwijl de CSS naar "Fonts/" verwijst), dan wordt de verwijzing daarheen
+    /// omgezet. Lukt dat niet en is de verwijzing één van meerdere alternatieven in een CSS-lijst
+    /// (zoals <c>src: url(a.ttf), url(a.woff2)</c> in een @font-face), dan wordt dat alternatief
+    /// verwijderd. Wat overblijft, wordt gemeld.
+    /// </summary>
+    /// <returns>Nieuwe inhoud per gewijzigd bestand (pad binnen de zip).</returns>
+    private static Dictionary<string, string> RepairResourceReferences(
+        ZipArchive archive, XElement package, string opfDir, List<string> notes)
+    {
+        var rewritten = new Dictionary<string, string>();
+
+        var entriesByFileName = archive.Entries
+            .Where(e => !e.FullName.EndsWith('/') && e.FullName != "mimetype"
+                        && !e.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(e => Path.GetFileName(e.FullName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.FullName).ToList(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (path, isCss) in EpubResources.ContentFiles(package, opfDir))
+        {
+            var entry = EpubXml.FindEntry(archive, path);
+            if (entry == null) continue;
+
+            var text = EpubXml.ReadAllText(entry);
+            var missing = EpubResources.FindReferences(path, text, isCss)
+                .Where(r => EpubXml.FindEntry(archive, r.TargetPath) == null)
+                .ToList();
+            if (missing.Count == 0) continue;
+
+            // Van achter naar voren, zodat posities van eerdere verwijzingen geldig blijven.
+            foreach (var reference in missing.OrderByDescending(r => r.MatchIndex))
+            {
+                var fileName = Path.GetFileName(reference.TargetPath);
+                if (entriesByFileName.TryGetValue(fileName, out var candidates) && candidates.Count == 1)
+                {
+                    var target = candidates[0];
+                    var newValue = EscapeReference(MakeRelative(EpubXml.GetDirectory(path), target) + reference.Suffix, isCss);
+                    text = text[..reference.ValueIndex] + newValue + text[(reference.ValueIndex + reference.ValueLength)..];
+                    EnsureInManifest(package, opfDir, target, notes);
+                    notes.Add($"Verwijzing in '{path}' naar ontbrekend '{reference.RawValue}' omgezet naar '{newValue}'.");
+                }
+                else if (isCss && TryRemoveFromCssList(ref text, reference))
+                {
+                    notes.Add($"Verwijzing in '{path}' naar ontbrekend '{reference.RawValue}' verwijderd " +
+                              "(er blijven andere alternatieven over).");
+                }
+                else
+                {
+                    notes.Add($"Verwijzing in '{path}' naar ontbrekend '{reference.RawValue}' kon niet automatisch " +
+                              "worden hersteld; voeg het bestand toe of pas de verwijzing handmatig aan.");
+                }
+            }
+
+            rewritten[path] = text;
+        }
+
+        return rewritten;
+    }
+
+    private static string EscapeReference(string value, bool isCss)
+    {
+        value = value.Replace(" ", "%20");
+        return isCss ? value : value.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("'", "&#39;");
+    }
+
+    /// <summary>
+    /// Verwijdert <c>url(...) format(...)</c> uit een kommagescheiden CSS-lijst, inclusief
+    /// het bijbehorende scheidingsteken. Geeft false als het het enige item is.
+    /// </summary>
+    private static bool TryRemoveFromCssList(ref string text, ResourceReference reference)
+    {
+        var start = reference.MatchIndex;
+        var end = start + reference.MatchLength;
+
+        var format = System.Text.RegularExpressions.Regex.Match(text[end..], @"^\s*format\([^)]*\)");
+        if (format.Success) end += format.Length;
+
+        var before = start - 1;
+        while (before >= 0 && char.IsWhiteSpace(text[before])) before--;
+        if (before >= 0 && text[before] == ',')
+        {
+            text = text[..before] + text[end..];
+            return true;
+        }
+
+        var after = end;
+        while (after < text.Length && char.IsWhiteSpace(text[after])) after++;
+        if (after < text.Length && text[after] == ',')
+        {
+            after++;
+            while (after < text.Length && char.IsWhiteSpace(text[after])) after++;
+            text = text[..start] + text[after..];
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void EnsureInManifest(XElement package, string opfDir, string fullPath, List<string> notes)
+    {
+        var manifest = package.Element(EpubXml.Opf + "manifest");
+        if (manifest == null) return;
+
+        var listed = manifest.Elements(EpubXml.Opf + "item").Any(i =>
+            (string?)i.Attribute("href") is { } href
+            && EpubXml.ResolveRelativePath(opfDir, Uri.UnescapeDataString(href)) == fullPath);
+        if (listed) return;
+
+        var id = FindFreeManifestId(package, "res");
+        var hrefRelativeToOpf = MakeRelative(opfDir, fullPath);
+        var mediaType = EpubResources.MediaTypeForNewItem(fullPath);
+        manifest.Add(new XElement(EpubXml.Opf + "item",
+            new XAttribute("id", id),
+            new XAttribute("href", hrefRelativeToOpf),
+            new XAttribute("media-type", mediaType)));
+        notes.Add($"Manifest-item '{id}' toegevoegd voor '{fullPath}' ({mediaType}).");
+    }
+
+    private static void CleanManifestAndSpine(ZipArchive archive, XElement package, string opfDir, List<string> notes)
     {
         var manifest = package.Element(EpubXml.Opf + "manifest");
         var validIds = new HashSet<string>();
@@ -120,7 +271,8 @@ public static class EpubConverter
         if (manifest != null)
         {
             var itemsToRemove = new List<XElement>();
-            foreach (var item in manifest.Elements(EpubXml.Opf + "item"))
+            // ToList(): hieronder worden items direct verwijderd tijdens het doorlopen.
+            foreach (var item in manifest.Elements(EpubXml.Opf + "item").ToList())
             {
                 var id = (string?)item.Attribute("id");
                 var href = (string?)item.Attribute("href");
@@ -130,10 +282,25 @@ public static class EpubConverter
                 {
                     itemsToRemove.Add(item);
                 }
+                else if (EpubXml.FindEntry(archive, EpubXml.ResolveRelativePath(opfDir, Uri.UnescapeDataString(href))) == null
+                         && !(((string?)item.Attribute("properties"))?.Split(' ').Contains("nav") ?? false))
+                {
+                    // Een manifest-item zonder bestand (EPUBCheck RSC-001) laat Send to Kindle
+                    // het boek weigeren. Het navigatiedocument laten we staan: dat is verplicht.
+                    item.Remove();
+                    notes.Add($"Manifest-item '{id}' verwijderd: het bestand '{href}' staat niet in het archief.");
+                }
                 else
                 {
                     validIds.Add(id);
                 }
+            }
+
+            var toc = (string?)package.Element(EpubXml.Opf + "spine")?.Attribute("toc");
+            if (toc != null && !validIds.Contains(toc))
+            {
+                package.Element(EpubXml.Opf + "spine")!.Attribute("toc")!.Remove();
+                notes.Add($"spine/@toc verwees naar het verwijderde of onbekende item '{toc}' en is verwijderd.");
             }
 
             foreach (var item in itemsToRemove)
@@ -338,6 +505,7 @@ public static class EpubConverter
         string outputPath,
         string opfPath,
         XDocument updatedOpf,
+        IReadOnlyDictionary<string, string> rewrittenEntries,
         string? navFileFullPath,
         string? navContent)
     {
@@ -366,6 +534,15 @@ public static class EpubConverter
                 using var entryStream = newEntry.Open();
                 using var writer = new StreamWriter(entryStream, new UTF8Encoding(false));
                 updatedOpf.Save(writer);
+                continue;
+            }
+
+            if (rewrittenEntries.TryGetValue(entry.FullName, out var newContent))
+            {
+                var newEntry = destArchive.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                using var entryStream = newEntry.Open();
+                using var writer = new StreamWriter(entryStream, new UTF8Encoding(false));
+                writer.Write(newContent);
                 continue;
             }
 

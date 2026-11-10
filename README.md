@@ -22,6 +22,22 @@ De cover wordt gezocht via `properties="cover-image"` (EPUB 3), `<meta name="cov
 (EPUB 2), de coverpagina uit de `<guide>` en als laatste een afbeelding met
 "cover" in de naam.
 
+### Geschikt voor Send to Kindle
+
+Amazon (Send to Kindle) weigert boeken die wel EPUB 3 zijn, maar naar bestanden
+verwijzen die niet in het archief staan. Daarom controleert de validator ook:
+
+- verwijzingen in XHTML en CSS (`src`, `href`, `url(...)`, `@import`) naar
+  ontbrekende bestanden (fout `RESOURCE_MISSING`, EPUBCheck RSC-007);
+- manifest-items waarvan het bestand ontbreekt (fout `MANIFEST_FILE_MISSING`, RSC-001);
+- media-types die niet bij de extensie passen, bv. een `.woff2` als
+  `application/font-woff` (waarschuwing `MEDIA_TYPE_MISMATCH`).
+
+De converter herstelt dit automatisch. Staat het bestand elders in het boek (bv. een
+font in `Misc/` terwijl de CSS naar `Fonts/` verwijst), dan wordt de verwijzing
+omgezet. Anders vervalt een alternatief uit een `@font-face src`-lijst, en verdwijnen
+manifest-items zonder bestand. Wat niet automatisch kan, staat in het log.
+
 ## Projectstructuur
 
 ```

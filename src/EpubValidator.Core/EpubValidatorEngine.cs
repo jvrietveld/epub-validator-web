@@ -251,10 +251,12 @@ public static class EpubValidatorEngine
 
                 manifestIdsToHref[id] = href;
 
-                var resolved = EpubXml.ResolveRelativePath(opfDir, href);
+                // href is een URL: "%20" e.d. eerst decoderen naar de echte bestandsnaam.
+                var resolved = EpubXml.ResolveRelativePath(opfDir, Uri.UnescapeDataString(href));
                 if (EpubXml.FindEntry(archive, resolved) == null)
                 {
-                    result.Add(Severity.Warning, "MANIFEST_FILE_MISSING",
+                    // EPUBCheck meldt dit als fout (RSC-001) en Send to Kindle weigert zulke boeken.
+                    result.Add(Severity.Error, "MANIFEST_FILE_MISSING",
                         $"Bestand '{resolved}' uit manifest-item '{id}' is niet aanwezig in het archief.");
                 }
 
@@ -268,7 +270,15 @@ public static class EpubValidatorEngine
                 {
                     result.NcxPath = resolved;
                 }
+
+                if (EpubResources.CorrectMediaType(href, mediaType) is { } expectedMediaType)
+                {
+                    result.Add(Severity.Warning, "MEDIA_TYPE_MISMATCH",
+                        $"Manifest-item '{id}' ('{href}') heeft media-type '{mediaType}', maar verwacht is '{expectedMediaType}'.");
+                }
             }
+
+            CheckResourceReferences(archive, package, opfDir, result);
 
             if (!result.HasNavDocument)
             {
@@ -299,6 +309,22 @@ public static class EpubValidatorEngine
                         $"<itemref idref=\"{idref}\"> verwijst naar een onbekend manifest-item.");
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Controleert of alle verwijzingen in XHTML- en CSS-bestanden (afbeeldingen, fonts,
+    /// stylesheets, links) naar een bestand wijzen dat in het archief staat. EPUBCheck
+    /// meldt zulke verwijzingen als fout (RSC-007) en Amazon Send to Kindle weigert
+    /// boeken met ontbrekende bestanden.
+    /// </summary>
+    private static void CheckResourceReferences(ZipArchive archive, XElement package, string opfDir, ValidationResult result)
+    {
+        foreach (var reference in EpubResources.FindMissingReferences(archive, package, opfDir))
+        {
+            result.Add(Severity.Error, "RESOURCE_MISSING",
+                $"'{reference.SourcePath}' verwijst naar '{reference.RawValue}', maar '{reference.TargetPath}' " +
+                "staat niet in het archief (EPUBCheck RSC-007; Send to Kindle weigert dit boek).");
         }
     }
 
