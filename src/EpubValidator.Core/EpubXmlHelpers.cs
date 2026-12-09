@@ -50,6 +50,27 @@ internal static class EpubXml
         return string.Join("/", stack);
     }
 
+    /// <summary>Maakt een pad (zoals in de zip) relatief ten opzichte van een map, bv. "../Fonts/a.woff2".</summary>
+    public static string MakeRelative(string baseDir, string targetPath)
+    {
+        if (string.IsNullOrEmpty(baseDir)) return targetPath;
+        var baseParts = baseDir.Split('/');
+        var targetParts = targetPath.Split('/');
+
+        var common = 0;
+        while (common < baseParts.Length && common < targetParts.Length - 1 && baseParts[common] == targetParts[common])
+        {
+            common++;
+        }
+
+        var ups = baseParts.Length - common;
+        var relParts = new List<string>();
+        for (var i = 0; i < ups; i++) relParts.Add("..");
+        for (var i = common; i < targetParts.Length; i++) relParts.Add(targetParts[i]);
+
+        return relParts.Count == 0 ? targetPath : string.Join("/", relParts);
+    }
+
     public static string GetDirectory(string path)
     {
         var idx = path.LastIndexOf('/');

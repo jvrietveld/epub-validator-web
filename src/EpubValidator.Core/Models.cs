@@ -19,11 +19,15 @@ public sealed class ValidationIssue
     public string Code { get; }
     public string Message { get; }
 
-    public ValidationIssue(Severity severity, string code, string message)
+    /// <summary>True als <see cref="EpubConverter"/> deze bevinding automatisch kan repareren.</summary>
+    public bool AutoFixable { get; }
+
+    public ValidationIssue(Severity severity, string code, string message, bool autoFixable = false)
     {
         Severity = severity;
         Code = code;
         Message = message;
+        AutoFixable = autoFixable;
     }
 
     public override string ToString()
@@ -92,6 +96,13 @@ public sealed class ValidationResult
     /// </summary>
     public bool CanAttemptConversion => !IsFatallyBroken && OpfPath != null;
 
-    public void Add(Severity severity, string code, string message)
-        => Issues.Add(new ValidationIssue(severity, code, message));
+    /// <summary>
+    /// Moet het bestand door de converter, ook als het formeel al conform is?
+    /// Dat is zo bij fouten, en bij waarschuwingen die automatisch te repareren zijn
+    /// (bijvoorbeeld een verkeerd font-media-type of achtergebleven Calibre-bestanden).
+    /// </summary>
+    public bool NeedsConversion => !IsEpub3Compliant || Issues.Any(i => i.AutoFixable);
+
+    public void Add(Severity severity, string code, string message, bool autoFixable = false)
+        => Issues.Add(new ValidationIssue(severity, code, message, autoFixable));
 }

@@ -14,29 +14,25 @@ waarna je het resultaat direct downloadt als zip met daarin
 - de cover-afbeelding uit het boek (`…-epub3.jpg`/`.png`, als het boek er een heeft), en
 - een log van de verwerking (`…-epub3-log.txt`: metadata, bevindingen en conversiestappen).
 
-Een bestand dat al conform is, wordt alleen hernoemd. Upload je hetzelfde boek
+Daarnaast controleert en repareert de service problemen waarop Amazon (Send to
+Kindle) en EPUBCheck een boek afkeuren:
+
+| Code | Controle | Automatische reparatie |
+|---|---|---|
+| `CSS_REFERENCE_MISSING` | `url()` in CSS wijst naar een bestand dat niet bestaat | verwijzing naar de echte plek van het bestand (zelfde naam elders in het boek), of weghalen uit een `@font-face`-lijst met alternatieven |
+| `MANIFEST_FILE_MISPLACED` | manifest-item wijst naar een verkeerde map | `href` naar de echte plek van het bestand |
+| `FONT_MEDIA_TYPE` | media-type past niet bij de font-extensie (bijv. `.woff2` als `application/font-woff`) | `font/ttf`, `font/otf`, `font/woff` of `font/woff2` |
+| `INVALID_MARC_ROLE` | rol is geen MARC-relatorcode (bijv. een uitgeversnaam) | `aut` bij een auteur, anders weghalen |
+| `LEFTOVER_FILE` | `META-INF/calibre_bookmarks.txt`, `.DS_Store`, `__MACOSX/`, `Thumbs.db` | verwijderen |
+| `FILE_NOT_IN_MANIFEST` | bestand staat in het archief maar niet in het manifest | alleen melding |
+
+Een bestand dat al conform is en niets te repareren heeft, wordt alleen hernoemd. Upload je hetzelfde boek
 opnieuw, dan vervangt de nieuwe zip de vorige, zodat er geen dubbele ontstaan.
 Resultaten worden na 60 minuten automatisch verwijderd.
 
 De cover wordt gezocht via `properties="cover-image"` (EPUB 3), `<meta name="cover">`
 (EPUB 2), de coverpagina uit de `<guide>` en als laatste een afbeelding met
 "cover" in de naam.
-
-### Geschikt voor Send to Kindle
-
-Amazon (Send to Kindle) weigert boeken die wel EPUB 3 zijn, maar naar bestanden
-verwijzen die niet in het archief staan. Daarom controleert de validator ook:
-
-- verwijzingen in XHTML en CSS (`src`, `href`, `url(...)`, `@import`) naar
-  ontbrekende bestanden (fout `RESOURCE_MISSING`, EPUBCheck RSC-007);
-- manifest-items waarvan het bestand ontbreekt (fout `MANIFEST_FILE_MISSING`, RSC-001);
-- media-types die niet bij de extensie passen, bv. een `.woff2` als
-  `application/font-woff` (waarschuwing `MEDIA_TYPE_MISMATCH`).
-
-De converter herstelt dit automatisch. Staat het bestand elders in het boek (bv. een
-font in `Misc/` terwijl de CSS naar `Fonts/` verwijst), dan wordt de verwijzing
-omgezet. Anders vervalt een alternatief uit een `@font-face src`-lijst, en verdwijnen
-manifest-items zonder bestand. Wat niet automatisch kan, staat in het log.
 
 ## Projectstructuur
 

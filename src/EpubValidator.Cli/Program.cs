@@ -81,13 +81,17 @@ if (result.Issues.Count == 0)
 
 Console.WriteLine(new string('-', 60));
 
-if (result.IsEpub3Compliant)
+if (result.IsEpub3Compliant && (!result.NeedsConversion || validateOnly || !convert))
 {
     Console.WriteLine("Resultaat: dit bestand is CONFORM de EPUB 3 standaard. ✅");
+    if (result.NeedsConversion)
+        Console.WriteLine("Er zijn waarschuwingen die automatisch te repareren zijn (draai zonder --no-convert).");
     return 0;
 }
 
-Console.WriteLine("Resultaat: dit bestand is NIET (volledig) conform de EPUB 3 standaard. ❌");
+Console.WriteLine(result.IsEpub3Compliant
+    ? "Resultaat: dit bestand is conform, maar bevat problemen die automatisch gerepareerd worden. 🔧"
+    : "Resultaat: dit bestand is NIET (volledig) conform de EPUB 3 standaard. ❌");
 
 if (validateOnly || !convert)
 {

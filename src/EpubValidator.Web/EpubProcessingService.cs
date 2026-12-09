@@ -131,9 +131,9 @@ public sealed partial class EpubProcessingService
         var before = ToDtos(result);
         var metadata = new MetadataDto(result.Creator, result.Title, result.PublicationYear, result.PackageVersion);
 
-        if (result.IsEpub3Compliant)
+        // Al conform en niets automatisch te repareren (of alleen valideren): alleen hernoemen.
+        if (result.IsEpub3Compliant && (!result.NeedsConversion || !convert))
         {
-            // Al conform: alleen hernoemen naar de standaardnaam.
             var name = EpubFileNaming.BuildFileName(namingSource, result, result.PackageVersion ?? "3.0");
             var path = Path.Combine(outDir, name);
             File.Move(inputPath, path);
@@ -180,7 +180,9 @@ public sealed partial class EpubProcessingService
 
         var response = revalidated.IsEpub3Compliant
             ? new ProcessResponse(jobId, originalFileName, "converted",
-                "Het bestand is geconverteerd en is nu conform EPUB 3.",
+                result.IsEpub3Compliant
+                    ? "Het bestand is gerepareerd (zie conversiestappen) en is conform EPUB 3."
+                    : "Het bestand is geconverteerd en is nu conform EPUB 3.",
                 false, true, true, outputName, null, metadata, before, notes, after)
             : new ProcessResponse(jobId, originalFileName, "converted-with-issues",
                 "Het bestand is geconverteerd, maar er resteren problemen die niet automatisch opgelost konden worden.",
