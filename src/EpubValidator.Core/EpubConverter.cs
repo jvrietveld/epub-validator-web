@@ -35,13 +35,13 @@ public static class EpubConverter
 
         if (!result.CanAttemptConversion || result.OpfPath == null)
         {
-            throw new InvalidOperationException("Dit bestand is te ernstig beschadigd om automatisch te converteren.");
+            throw new InvalidOperationException(L.T("CONV_TOO_BROKEN"));
         }
 
         using var sourceArchive = ZipFile.OpenRead(inputPath);
 
         var opfEntry = EpubXml.FindEntry(sourceArchive, result.OpfPath)
-            ?? throw new InvalidOperationException("Package-document niet gevonden tijdens conversie.");
+            ?? throw new InvalidOperationException(L.T("CONV_OPF_NOT_FOUND"));
         var opf = EpubXml.LoadXml(opfEntry);
         var package = opf.Root!;
         var opfDir = EpubXml.GetDirectory(result.OpfPath);
@@ -51,7 +51,7 @@ public static class EpubConverter
         if (oldVersion != "3.0")
         {
             package.SetAttributeValue("version", "3.0");
-            notes.Add($"Package-versie gewijzigd van '{oldVersion}' naar '3.0'.");
+            notes.Add(L.T("NOTE_VERSION_CHANGED", oldVersion));
         }
 
         var metadata = package.Element(EpubXml.Opf + "metadata");
@@ -59,7 +59,7 @@ public static class EpubConverter
         {
             metadata = new XElement(EpubXml.Opf + "metadata");
             package.AddFirst(metadata);
-            notes.Add("Ontbrekend <metadata> element toegevoegd.");
+            notes.Add(L.T("NOTE_METADATA_ADDED"));
         }
 
         // 2. dcterms:modified toevoegen indien nodig.
@@ -68,7 +68,7 @@ public static class EpubConverter
             var timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
             metadata.Add(new XElement(EpubXml.Opf + "meta",
                 new XAttribute("property", "dcterms:modified"), timestamp));
-            notes.Add($"Ontbrekend <meta property=\"dcterms:modified\"> toegevoegd ({timestamp}).");
+            notes.Add(L.T("NOTE_DCTERMS_ADDED", timestamp));
         }
 
         // 3. Clean up incomplete manifest items and invalid spine references.
@@ -93,13 +93,12 @@ public static class EpubConverter
             if (result.NcxPath != null && EpubXml.FindEntry(sourceArchive, result.NcxPath) is { } ncxEntry)
             {
                 navEntries = ParseNcxToNavEntries(ncxEntry, EpubXml.GetDirectory(result.NcxPath), opfDir);
-                notes.Add($"Navigatiedocument gegenereerd op basis van bestaand NCX-bestand '{result.NcxPath}'.");
+                notes.Add(L.T("NOTE_NAV_FROM_NCX", result.NcxPath));
             }
             else
             {
                 navEntries = new List<NavEntry>();
-                notes.Add("Geen NCX-bestand gevonden; er is een leeg navigatiedocument aangemaakt. " +
-                           "Controleer en vul dit handmatig aan.");
+                notes.Add(L.T("NOTE_NAV_EMPTY"));
             }
 
             navFileName = FindFreeFileName(sourceArchive, opfDir, "nav.xhtml");
@@ -114,7 +113,7 @@ public static class EpubConverter
                 new XAttribute("media-type", "application/xhtml+xml"),
                 new XAttribute("properties", "nav")));
 
-            notes.Add($"Manifest-item '{navManifestId}' toegevoegd voor het nieuwe navigatiedocument '{navFileName}'.");
+            notes.Add(L.T("NOTE_NAV_MANIFEST_ADDED", navManifestId, navFileName));
         }
 
         // Nieuw archief samenstellen.
@@ -154,7 +153,7 @@ public static class EpubConverter
 
             if (itemsToRemove.Count > 0)
             {
-                notes.Add($"{itemsToRemove.Count} incompleet/ongeldig manifest-item(s) verwijderd.");
+                notes.Add(L.T("NOTE_MANIFEST_REMOVED", itemsToRemove.Count));
             }
         }
 
@@ -178,7 +177,7 @@ public static class EpubConverter
 
             if (itemRefsToRemove.Count > 0)
             {
-                notes.Add($"{itemRefsToRemove.Count} ongeldige spine-itemref(s) (met ontbrekende of lege idref) verwijderd.");
+                notes.Add(L.T("NOTE_SPINE_REMOVED", itemRefsToRemove.Count));
             }
         }
     }
@@ -195,7 +194,7 @@ public static class EpubConverter
             metadata.Add(new XElement(EpubXml.Dc + "identifier",
                 new XAttribute("id", newId), Guid.NewGuid().ToString()));
             package.SetAttributeValue("unique-identifier", newId);
-            notes.Add("Geen dc:identifier gevonden; een nieuwe (willekeurige UUID) is toegevoegd.");
+            notes.Add(L.T("NOTE_IDENTIFIER_ADDED"));
             return;
         }
 
@@ -209,7 +208,7 @@ public static class EpubConverter
                 first.SetAttributeValue("id", idValue);
             }
             package.SetAttributeValue("unique-identifier", idValue);
-            notes.Add($"package/@unique-identifier hersteld en gekoppeld aan dc:identifier id=\"{idValue}\".");
+            notes.Add(L.T("NOTE_UNIQUEID_FIXED", idValue));
         }
     }
 

@@ -103,7 +103,7 @@ internal static class EpubResourceChecks
             if (candidate != null)
             {
                 result.Add(Severity.Warning, "MANIFEST_FILE_MISPLACED",
-                    $"Manifest-item '{item.Id}' verwijst naar '{item.FullPath}', maar het bestand staat op '{candidate}'.",
+                    L.T("MANIFEST_FILE_MISPLACED", item.Id, item.FullPath, candidate),
                     autoFixable: true);
             }
         }
@@ -126,8 +126,9 @@ internal static class EpubResourceChecks
                 var candidate = FindUniqueCandidate(archive, target);
                 var fixable = candidate != null || IsRemovableFontSource(text, m.Index);
                 result.Add(Severity.Error, "CSS_REFERENCE_MISSING",
-                    $"CSS-bestand '{css.FullPath}' verwijst naar '{url}' ({target}), maar dat bestand bestaat niet" +
-                    (candidate != null ? $"; het staat wel op '{candidate}'." : "."),
+                    candidate != null
+                        ? L.T("CSS_REFERENCE_MISSING_ELSEWHERE", css.FullPath, url, target, candidate)
+                        : L.T("CSS_REFERENCE_MISSING", css.FullPath, url, target),
                     autoFixable: fixable);
             }
         }
@@ -138,7 +139,7 @@ internal static class EpubResourceChecks
             if (!FontTypes.TryGetValue(Path.GetExtension(item.FullPath), out var ft)) continue;
             if (ft.Accepted.Contains(item.MediaType)) continue;
             result.Add(Severity.Warning, "FONT_MEDIA_TYPE",
-                $"Font '{item.FullPath}' heeft media-type '{item.MediaType}'; verwacht wordt '{ft.Preferred}'.",
+                L.T("FONT_MEDIA_TYPE", item.FullPath, item.MediaType, ft.Preferred),
                 autoFixable: true);
         }
 
@@ -149,7 +150,7 @@ internal static class EpubResourceChecks
             foreach (var (_, value, label) in FindInvalidRoles(metadata))
             {
                 result.Add(Severity.Error, "INVALID_MARC_ROLE",
-                    $"Ongeldige rol '{value}' bij {label}; dit moet een MARC-relatorcode zijn (bijv. 'aut' voor auteur).",
+                    L.T("INVALID_MARC_ROLE", value, label),
                     autoFixable: true);
             }
         }
@@ -164,7 +165,7 @@ internal static class EpubResourceChecks
             if (IsLeftoverFile(name))
             {
                 result.Add(Severity.Warning, "LEFTOVER_FILE",
-                    $"Het bestand '{name}' hoort niet in een epub (achtergebleven door een programma) en kan weg.",
+                    L.T("LEFTOVER_FILE", name),
                     autoFixable: true);
                 continue;
             }
@@ -175,7 +176,7 @@ internal static class EpubResourceChecks
             if (items.Any(i => !Exists(archive, i.FullPath) && FindUniqueCandidate(archive, i.FullPath) == name)) continue;
 
             result.Add(Severity.Warning, "FILE_NOT_IN_MANIFEST",
-                $"Het bestand '{name}' staat in het archief maar niet in het manifest.");
+                L.T("FILE_NOT_IN_MANIFEST", name));
         }
     }
 
@@ -205,7 +206,7 @@ internal static class EpubResourceChecks
             var value = meta.Value.Trim();
             if (MarcRelator.IsMatch(value)) continue;
             var refines = ((string?)meta.Attribute("refines") ?? "").TrimStart('#');
-            yield return (meta, value, refines.Length > 0 ? $"'#{refines}'" : "een maker");
+            yield return (meta, value, refines.Length > 0 ? $"'#{refines}'" : L.T("ROLE_A_CREATOR"));
         }
 
         // EPUB 2: <dc:creator opf:role="...">
@@ -240,7 +241,7 @@ internal static class EpubResourceChecks
             if (candidate == null) continue;
             var newHref = EpubXml.MakeRelative(opfDir, candidate);
             item.Element.SetAttributeValue("href", newHref);
-            notes.Add($"Manifest-item '{item.Id}' verwijst nu naar '{newHref}' (stond op '{item.Href}', bestand ontbrak daar).");
+            notes.Add(L.T("NOTE_MANIFEST_REPOINT", item.Id, newHref, item.Href));
         }
 
         // 2. CSS-verwijzingen naar ontbrekende bestanden repareren.
@@ -279,7 +280,7 @@ internal static class EpubResourceChecks
                     if (!IsLocalReference(url)) return true;
                     var target = EpubXml.ResolveRelativePath(cssDir, Uri.UnescapeDataString(StripQueryAndFragment(url)));
                     if (Exists(archive, target)) return true;
-                    cssNotes.Add($"'{url}' verwijderd uit @font-face (bestand bestaat niet)");
+                    cssNotes.Add(L.T("NOTE_CSS_FONT_REMOVED", url));
                     return false;
                 }).ToList();
                 if (kept.Count == parts.Count || kept.Count == 0) return m.Value;
@@ -289,7 +290,7 @@ internal static class EpubResourceChecks
             if (text != original)
             {
                 plan.ReplacedText[css.FullPath] = text;
-                notes.Add($"CSS '{css.FullPath}' gerepareerd: {string.Join("; ", cssNotes)}.");
+                notes.Add(L.T("NOTE_CSS_REPAIRED", css.FullPath, string.Join("; ", cssNotes)));
             }
         }
 
@@ -299,7 +300,7 @@ internal static class EpubResourceChecks
             if (!FontTypes.TryGetValue(Path.GetExtension(item.FullPath), out var ft)) continue;
             if (ft.Accepted.Contains(item.MediaType)) continue;
             item.Element.SetAttributeValue("media-type", ft.Preferred);
-            notes.Add($"Media-type van '{item.Href}' gewijzigd van '{item.MediaType}' naar '{ft.Preferred}'.");
+            notes.Add(L.T("NOTE_FONT_MEDIATYPE", item.Href, item.MediaType, ft.Preferred));
         }
 
         // 4. Ongeldige rollen herstellen.
@@ -316,23 +317,23 @@ internal static class EpubResourceChecks
                     {
                         owner.Value = "aut";
                         owner.SetAttributeValue("scheme", "marc:relators");
-                        notes.Add($"Ongeldige rol '{value}' bij {label} vervangen door 'aut' (auteur).");
+                        notes.Add(L.T("NOTE_ROLE_REPLACED", value, label));
                     }
                     else
                     {
                         owner.Remove();
-                        notes.Add($"Ongeldige rol '{value}' bij {label} verwijderd.");
+                        notes.Add(L.T("NOTE_ROLE_REMOVED", value, label));
                     }
                 }
                 else if (owner.Name == EpubXml.Dc + "creator")
                 {
                     owner.SetAttributeValue(EpubXml.Opf + "role", "aut");
-                    notes.Add($"Ongeldige rol '{value}' bij {label} vervangen door 'aut' (auteur).");
+                    notes.Add(L.T("NOTE_ROLE_REPLACED", value, label));
                 }
                 else
                 {
                     owner.Attribute(EpubXml.Opf + "role")?.Remove();
-                    notes.Add($"Ongeldige rol '{value}' bij {label} verwijderd.");
+                    notes.Add(L.T("NOTE_ROLE_REMOVED", value, label));
                 }
             }
         }
@@ -341,7 +342,7 @@ internal static class EpubResourceChecks
         foreach (var entry in archive.Entries.Where(e => IsLeftoverFile(e.FullName)))
         {
             plan.RemovedEntries.Add(entry.FullName);
-            notes.Add($"Overbodig bestand '{entry.FullName}' verwijderd.");
+            notes.Add(L.T("NOTE_LEFTOVER_REMOVED", entry.FullName));
         }
 
         return plan;
