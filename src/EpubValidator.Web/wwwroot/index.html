@@ -59,6 +59,15 @@ h1 { font-size: 1.7rem; margin: 0 0 4px; letter-spacing: -0.01em; }
 .lead { color: var(--muted); margin: 0 0 28px; }
 code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
 
+.topbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.lang { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
+.lang select {
+  font: inherit; font-size: .9rem; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 5px 10px; cursor: pointer;
+}
+.lang select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .drop {
   display: block;
   border: 2px dashed var(--border);
@@ -128,58 +137,348 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
 </head>
 <body>
 <main>
-  <h1>EPUB Validator</h1>
-  <p class="lead">Upload een of meer epub-bestanden. Ze worden gecontroleerd tegen EPUB 3, zo nodig geconverteerd en hernoemd naar <code>schrijver-titel-jaartal-epub3.epub</code>. Je downloadt een zip met het boek, de cover-afbeelding en een log van de verwerking.</p>
+  <div class="topbar">
+    <label class="lang">
+      <span data-i18n="langLabel">Taal</span>
+      <select id="langSelect" aria-label="Taal / Language">
+        <option value="nl">Nederlands</option>
+        <option value="en">English</option>
+        <option value="de">Deutsch</option>
+        <option value="fr">Français</option>
+        <option value="es">Español</option>
+      </select>
+    </label>
+  </div>
+
+  <h1 data-i18n="appTitle">EPUB Validator</h1>
+  <p class="lead" data-i18n-html="lead"></p>
 
   <label class="drop" id="drop">
     <input type="file" id="fileInput" accept=".epub,application/epub+zip" multiple>
-    <strong>Sleep epub-bestanden hierheen</strong>
-    <span>of klik om te kiezen · maximaal <span id="maxSize">200</span> MB per bestand</span>
+    <strong data-i18n="dropTitle">Sleep epub-bestanden hierheen</strong>
+    <span data-i18n-html="dropHint"></span>
   </label>
 
   <div class="options">
-    <span>Actie:</span>
-    <label><input type="radio" name="mode" value="convert" checked> Valideren en converteren</label>
-    <label><input type="radio" name="mode" value="validate"> Alleen valideren</label>
+    <span data-i18n="actionLabel">Actie:</span>
+    <label><input type="radio" name="mode" value="convert" checked> <span data-i18n="modeConvert">Valideren en converteren</span></label>
+    <label><input type="radio" name="mode" value="validate"> <span data-i18n="modeValidate">Alleen valideren</span></label>
   </div>
 
   <div class="toolbar" id="toolbar" hidden>
-    <button class="btn secondary" id="downloadAll" type="button">Alles downloaden</button>
-    <button class="btn secondary" id="clear" type="button">Lijst wissen</button>
+    <button class="btn secondary" id="downloadAll" type="button" data-i18n="downloadAll">Alles downloaden</button>
+    <button class="btn secondary" id="clear" type="button" data-i18n="clearList">Lijst wissen</button>
   </div>
   <section class="results" id="results" aria-live="polite"></section>
 
   <footer>
-    Bestanden worden alleen tijdelijk bewaard en na <span id="retention">60</span> minuten automatisch verwijderd.
-    Dit is een pragmatische validator voor de belangrijkste structurele eisen van EPUB 3; voor een uitputtende controle gebruikt u EPUBCheck.
+    <span data-i18n-html="footerRetention"></span>
+    <span data-i18n="footerNote">Dit is een pragmatische validator voor de belangrijkste structurele eisen van EPUB 3; voor een uitputtende controle gebruikt u EPUBCheck.</span>
     <span id="version"></span>
   </footer>
 </main>
 
 <script>
 (() => {
+  // ---------------------------------------------------------------------------
+  // Vertalingen / Translations / Übersetzungen / Traductions / Traducciones
+  // 'nl' = Nederlands, 'en' = English, 'de' = Deutsch, 'fr' = Français, 'es' = Español
+  // {x} is een placeholder die op het moment van weergave wordt ingevuld.
+  // ---------------------------------------------------------------------------
+  const I18N = {
+    nl: {
+      langLabel: 'Taal',
+      appTitle: 'EPUB Validator',
+      lead: 'Upload een of meer epub-bestanden. Ze worden gecontroleerd tegen EPUB 3, zo nodig geconverteerd en hernoemd naar <code>schrijver-titel-jaartal-epub3.epub</code>. Je downloadt een zip met het boek, de cover-afbeelding en een log van de verwerking.',
+      dropTitle: 'Sleep epub-bestanden hierheen',
+      dropHint: 'of klik om te kiezen · maximaal {max} MB per bestand',
+      actionLabel: 'Actie:',
+      modeConvert: 'Valideren en converteren',
+      modeValidate: 'Alleen valideren',
+      downloadAll: 'Alles downloaden',
+      clearList: 'Lijst wissen',
+      footerRetention: 'Bestanden worden alleen tijdelijk bewaard en na {min} minuten automatisch verwijderd.',
+      footerNote: 'Dit is een pragmatische validator voor de belangrijkste structurele eisen van EPUB 3; voor een uitputtende controle gebruikt u EPUBCheck.',
+      version: 'Versie {v}.',
+      status_compliant: 'Conform EPUB 3',
+      status_converted: 'Geconverteerd',
+      'status_converted-with-issues': 'Geconverteerd, met problemen',
+      'status_not-compliant': 'Niet conform',
+      status_broken: 'Te beschadigd',
+      status_error: 'Mislukt',
+      sev_error: 'Fout',
+      sev_warning: 'Waarschuwing',
+      sev_info: 'Info',
+      details: 'Details',
+      metadata: 'Metadata',
+      metaCreator: 'Schrijver',
+      metaTitle: 'Titel',
+      metaYear: 'Jaartal',
+      metaSourceVersion: 'Bronversie',
+      issuesBefore: 'Bevindingen origineel',
+      noIssues: 'Geen bevindingen.',
+      conversionSteps: 'Uitgevoerde conversiestappen',
+      issuesAfter: 'Bevindingen na conversie',
+      contains: 'Bevat: {list}',
+      noCover: ' (geen cover gevonden)',
+      newFileName: 'Nieuwe bestandsnaam',
+      coverAlt: 'Cover',
+      downloadZip: 'Download zip',
+      busy: 'Bezig…',
+      failed: 'Mislukt',
+      errNotEpub: 'Alleen .epub-bestanden worden geaccepteerd.',
+      errTooLarge: 'Bestand is groter dan {max} MB.',
+      errServer: 'Serverfout ({status}).',
+      errUnreachable: 'Kan de server niet bereiken.',
+    },
+    en: {
+      langLabel: 'Language',
+      appTitle: 'EPUB Validator',
+      lead: 'Upload one or more epub files. They are checked against EPUB 3, converted if necessary and renamed to <code>author-title-year-epub3.epub</code>. You download a zip containing the book, the cover image and a log of the processing.',
+      dropTitle: 'Drag epub files here',
+      dropHint: 'or click to choose · maximum {max} MB per file',
+      actionLabel: 'Action:',
+      modeConvert: 'Validate and convert',
+      modeValidate: 'Validate only',
+      downloadAll: 'Download all',
+      clearList: 'Clear list',
+      footerRetention: 'Files are only kept temporarily and are deleted automatically after {min} minutes.',
+      footerNote: 'This is a pragmatic validator for the most important structural requirements of EPUB 3; for an exhaustive check use EPUBCheck.',
+      version: 'Version {v}.',
+      status_compliant: 'EPUB 3 compliant',
+      status_converted: 'Converted',
+      'status_converted-with-issues': 'Converted, with issues',
+      'status_not-compliant': 'Not compliant',
+      status_broken: 'Too damaged',
+      status_error: 'Failed',
+      sev_error: 'Error',
+      sev_warning: 'Warning',
+      sev_info: 'Info',
+      details: 'Details',
+      metadata: 'Metadata',
+      metaCreator: 'Author',
+      metaTitle: 'Title',
+      metaYear: 'Year',
+      metaSourceVersion: 'Source version',
+      issuesBefore: 'Findings, original',
+      noIssues: 'No findings.',
+      conversionSteps: 'Conversion steps performed',
+      issuesAfter: 'Findings after conversion',
+      contains: 'Contains: {list}',
+      noCover: ' (no cover found)',
+      newFileName: 'New file name',
+      coverAlt: 'Cover',
+      downloadZip: 'Download zip',
+      busy: 'Working…',
+      failed: 'Failed',
+      errNotEpub: 'Only .epub files are accepted.',
+      errTooLarge: 'File is larger than {max} MB.',
+      errServer: 'Server error ({status}).',
+      errUnreachable: 'Cannot reach the server.',
+    },
+    de: {
+      langLabel: 'Sprache',
+      appTitle: 'EPUB Validator',
+      lead: 'Laden Sie eine oder mehrere EPUB-Dateien hoch. Sie werden gegen EPUB 3 geprüft, bei Bedarf konvertiert und umbenannt in <code>autor-titel-jahr-epub3.epub</code>. Sie laden eine ZIP-Datei mit dem Buch, dem Coverbild und einem Protokoll der Verarbeitung herunter.',
+      dropTitle: 'EPUB-Dateien hierher ziehen',
+      dropHint: 'oder zum Auswählen klicken · maximal {max} MB pro Datei',
+      actionLabel: 'Aktion:',
+      modeConvert: 'Prüfen und konvertieren',
+      modeValidate: 'Nur prüfen',
+      downloadAll: 'Alle herunterladen',
+      clearList: 'Liste leeren',
+      footerRetention: 'Dateien werden nur vorübergehend gespeichert und nach {min} Minuten automatisch gelöscht.',
+      footerNote: 'Dies ist ein pragmatischer Validator für die wichtigsten strukturellen Anforderungen von EPUB 3; für eine vollständige Prüfung verwenden Sie EPUBCheck.',
+      version: 'Version {v}.',
+      status_compliant: 'EPUB-3-konform',
+      status_converted: 'Konvertiert',
+      'status_converted-with-issues': 'Konvertiert, mit Problemen',
+      'status_not-compliant': 'Nicht konform',
+      status_broken: 'Zu stark beschädigt',
+      status_error: 'Fehlgeschlagen',
+      sev_error: 'Fehler',
+      sev_warning: 'Warnung',
+      sev_info: 'Info',
+      details: 'Details',
+      metadata: 'Metadaten',
+      metaCreator: 'Autor',
+      metaTitle: 'Titel',
+      metaYear: 'Jahr',
+      metaSourceVersion: 'Quellversion',
+      issuesBefore: 'Befunde, Original',
+      noIssues: 'Keine Befunde.',
+      conversionSteps: 'Durchgeführte Konvertierungsschritte',
+      issuesAfter: 'Befunde nach Konvertierung',
+      contains: 'Enthält: {list}',
+      noCover: ' (kein Cover gefunden)',
+      newFileName: 'Neuer Dateiname',
+      coverAlt: 'Cover',
+      downloadZip: 'ZIP herunterladen',
+      busy: 'Wird verarbeitet…',
+      failed: 'Fehlgeschlagen',
+      errNotEpub: 'Es werden nur .epub-Dateien akzeptiert.',
+      errTooLarge: 'Die Datei ist größer als {max} MB.',
+      errServer: 'Serverfehler ({status}).',
+      errUnreachable: 'Server nicht erreichbar.',
+    },
+    fr: {
+      langLabel: 'Langue',
+      appTitle: 'EPUB Validator',
+      lead: 'Téléversez un ou plusieurs fichiers epub. Ils sont vérifiés par rapport à EPUB 3, convertis si nécessaire et renommés en <code>auteur-titre-annee-epub3.epub</code>. Vous téléchargez une archive zip contenant le livre, l’image de couverture et un journal du traitement.',
+      dropTitle: 'Glissez les fichiers epub ici',
+      dropHint: 'ou cliquez pour choisir · maximum {max} Mo par fichier',
+      actionLabel: 'Action :',
+      modeConvert: 'Valider et convertir',
+      modeValidate: 'Valider uniquement',
+      downloadAll: 'Tout télécharger',
+      clearList: 'Effacer la liste',
+      footerRetention: 'Les fichiers ne sont conservés que temporairement et sont supprimés automatiquement après {min} minutes.',
+      footerNote: 'Ceci est un validateur pragmatique pour les principales exigences structurelles d’EPUB 3 ; pour un contrôle exhaustif, utilisez EPUBCheck.',
+      version: 'Version {v}.',
+      status_compliant: 'Conforme à EPUB 3',
+      status_converted: 'Converti',
+      'status_converted-with-issues': 'Converti, avec des problèmes',
+      'status_not-compliant': 'Non conforme',
+      status_broken: 'Trop endommagé',
+      status_error: 'Échec',
+      sev_error: 'Erreur',
+      sev_warning: 'Avertissement',
+      sev_info: 'Info',
+      details: 'Détails',
+      metadata: 'Métadonnées',
+      metaCreator: 'Auteur',
+      metaTitle: 'Titre',
+      metaYear: 'Année',
+      metaSourceVersion: 'Version source',
+      issuesBefore: 'Constatations, original',
+      noIssues: 'Aucune constatation.',
+      conversionSteps: 'Étapes de conversion effectuées',
+      issuesAfter: 'Constatations après conversion',
+      contains: 'Contient : {list}',
+      noCover: ' (aucune couverture trouvée)',
+      newFileName: 'Nouveau nom de fichier',
+      coverAlt: 'Couverture',
+      downloadZip: 'Télécharger le zip',
+      busy: 'Traitement…',
+      failed: 'Échec',
+      errNotEpub: 'Seuls les fichiers .epub sont acceptés.',
+      errTooLarge: 'Le fichier dépasse {max} Mo.',
+      errServer: 'Erreur du serveur ({status}).',
+      errUnreachable: 'Impossible de joindre le serveur.',
+    },
+    es: {
+      langLabel: 'Idioma',
+      appTitle: 'EPUB Validator',
+      lead: 'Sube uno o varios archivos epub. Se comprueban con EPUB 3, se convierten si es necesario y se renombran a <code>autor-titulo-año-epub3.epub</code>. Descargas un zip con el libro, la imagen de portada y un registro del procesamiento.',
+      dropTitle: 'Arrastra los archivos epub aquí',
+      dropHint: 'o haz clic para elegir · máximo {max} MB por archivo',
+      actionLabel: 'Acción:',
+      modeConvert: 'Validar y convertir',
+      modeValidate: 'Solo validar',
+      downloadAll: 'Descargar todo',
+      clearList: 'Borrar lista',
+      footerRetention: 'Los archivos solo se guardan temporalmente y se eliminan automáticamente después de {min} minutos.',
+      footerNote: 'Este es un validador pragmático para los requisitos estructurales más importantes de EPUB 3; para una comprobación exhaustiva utiliza EPUBCheck.',
+      version: 'Versión {v}.',
+      status_compliant: 'Conforme con EPUB 3',
+      status_converted: 'Convertido',
+      'status_converted-with-issues': 'Convertido, con problemas',
+      'status_not-compliant': 'No conforme',
+      status_broken: 'Demasiado dañado',
+      status_error: 'Fallido',
+      sev_error: 'Error',
+      sev_warning: 'Advertencia',
+      sev_info: 'Info',
+      details: 'Detalles',
+      metadata: 'Metadatos',
+      metaCreator: 'Autor',
+      metaTitle: 'Título',
+      metaYear: 'Año',
+      metaSourceVersion: 'Versión de origen',
+      issuesBefore: 'Hallazgos, original',
+      noIssues: 'Sin hallazgos.',
+      conversionSteps: 'Pasos de conversión realizados',
+      issuesAfter: 'Hallazgos tras la conversión',
+      contains: 'Contiene: {list}',
+      noCover: ' (no se encontró portada)',
+      newFileName: 'Nuevo nombre de archivo',
+      coverAlt: 'Portada',
+      downloadZip: 'Descargar zip',
+      busy: 'Procesando…',
+      failed: 'Fallido',
+      errNotEpub: 'Solo se aceptan archivos .epub.',
+      errTooLarge: 'El archivo supera los {max} MB.',
+      errServer: 'Error del servidor ({status}).',
+      errUnreachable: 'No se puede conectar con el servidor.',
+    },
+  };
+
+  const SUPPORTED = Object.keys(I18N);
+  const STORAGE_KEY = 'epubValidatorLang';
+
+  function pickInitialLang() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved && SUPPORTED.includes(saved)) return saved;
+    } catch (e) { /* localStorage kan geblokkeerd zijn */ }
+    const nav = (navigator.language || 'nl').toLowerCase();
+    const base = nav.split('-')[0];
+    if (SUPPORTED.includes(base)) return base;
+    return 'nl';
+  }
+
+  let lang = pickInitialLang();
+
+  // t('key', { param: value }) -> vertaalde string met ingevulde placeholders.
+  function t(key, params) {
+    const table = I18N[lang] || I18N.nl;
+    let s = (key in table) ? table[key] : (I18N.nl[key] != null ? I18N.nl[key] : key);
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        s = s.split('{' + k + '}').join(v);
+      }
+    }
+    return s;
+  }
+
+  // Statische teksten uit de HTML invullen.
+  function applyStaticTranslations() {
+    document.documentElement.lang = lang;
+    for (const node of document.querySelectorAll('[data-i18n]')) {
+      node.textContent = t(node.getAttribute('data-i18n'));
+    }
+    for (const node of document.querySelectorAll('[data-i18n-html]')) {
+      const key = node.getAttribute('data-i18n-html');
+      if (key === 'dropHint') node.innerHTML = t(key, { max: maxMb });
+      else if (key === 'footerRetention') node.innerHTML = t(key, { min: retentionMin });
+      else node.innerHTML = t(key);
+    }
+    updateVersionLabel();
+  }
+
+  // ---------------------------------------------------------------------------
+
   const drop = document.getElementById('drop');
   const input = document.getElementById('fileInput');
   const results = document.getElementById('results');
   const toolbar = document.getElementById('toolbar');
+  const langSelect = document.getElementById('langSelect');
+  const versionNode = document.getElementById('version');
   let maxMb = 200;
+  let retentionMin = 60;
+  let versionText = '';
+
+  function updateVersionLabel() {
+    versionNode.textContent = versionText ? ' ' + t('version', { v: versionText }) : '';
+  }
 
   fetch('api/config').then(r => r.ok ? r.json() : null).then(cfg => {
     if (!cfg) return;
     maxMb = cfg.maxUploadMegabytes;
-    document.getElementById('maxSize').textContent = cfg.maxUploadMegabytes;
-    document.getElementById('retention').textContent = cfg.retentionMinutes;
-    if (cfg.version) document.getElementById('version').textContent = 'Versie ' + cfg.version + '.';
+    retentionMin = cfg.retentionMinutes;
+    versionText = cfg.version || '';
+    applyStaticTranslations();
   }).catch(() => {});
-
-  const STATUS = {
-    'compliant':             ['ok',   'Conform EPUB 3'],
-    'converted':             ['ok',   'Geconverteerd'],
-    'converted-with-issues': ['warn', 'Geconverteerd, met problemen'],
-    'not-compliant':         ['warn', 'Niet conform'],
-    'broken':                ['err',  'Te beschadigd'],
-    'error':                 ['err',  'Mislukt'],
-  };
 
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
@@ -190,14 +489,25 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     return node;
   };
 
-  const sevLabel = { error: 'Fout', warning: 'Waarschuwing', info: 'Info' };
+  // De status-CSS-klasse hoort bij de verwerkingsstatus; de tekst komt uit t().
+  const STATUS_CLASS = {
+    'compliant':             'ok',
+    'converted':             'ok',
+    'converted-with-issues': 'warn',
+    'not-compliant':         'warn',
+    'broken':                'err',
+    'error':                 'err',
+  };
+
   const issueList = issues => el('ul', { class: 'issues' },
     ...issues.map(i => el('li', {},
-      el('span', { class: 'sev ' + i.severity }, sevLabel[i.severity] || i.severity),
+      el('span', { class: 'sev ' + i.severity }, t('sev_' + i.severity) || i.severity),
       el('span', {}, i.message, ' ', el('span', { class: 'issue-code' }, '(' + i.code + ')')))));
 
   function render(card, data) {
-    const [cls, label] = STATUS[data.status] || ['err', data.status];
+    const cls = STATUS_CLASS[data.status] || 'err';
+    const label = ('status_' + data.status) in (I18N[lang] || {}) || ('status_' + data.status) in I18N.nl
+      ? t('status_' + data.status) : data.status;
     card.replaceChildren();
     card.append(el('div', { class: 'card-head' },
       el('div', { class: 'file' }, data.originalName),
@@ -213,39 +523,39 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
       card.dataset.package = data.packageName;
       const contents = [data.outputName, data.coverName || null, data.logName].filter(Boolean);
       card.append(el('div', { class: 'output' },
-        data.coverUrl ? el('img', { class: 'cover', src: data.coverUrl, alt: 'Cover', loading: 'lazy' }) : null,
+        data.coverUrl ? el('img', { class: 'cover', src: data.coverUrl, alt: t('coverAlt'), loading: 'lazy' }) : null,
         el('div', { class: 'info' },
-          el('span', { class: 'name', title: 'Nieuwe bestandsnaam' }, data.packageName),
-          el('p', { class: 'contents' }, 'Bevat: ' + contents.join(' · ') + (data.coverName ? '' : ' (geen cover gevonden)'))),
-        el('a', { class: 'btn', href: data.downloadUrl, download: data.packageName }, 'Download zip')));
+          el('span', { class: 'name', title: t('newFileName') }, data.packageName),
+          el('p', { class: 'contents' }, t('contains', { list: contents.join(' · ') }) + (data.coverName ? '' : t('noCover')))),
+        el('a', { class: 'btn', href: data.downloadUrl, download: data.packageName }, t('downloadZip'))));
     }
 
     const det = el('details', data.status === 'compliant' || data.status === 'converted' ? {} : { open: '' },
-      el('summary', {}, 'Details'));
+      el('summary', {}, t('details')));
     const m = data.metadata || {};
-    det.append(el('div', { class: 'section-title' }, 'Metadata'),
+    det.append(el('div', { class: 'section-title' }, t('metadata')),
       el('dl', { class: 'meta' },
-        el('dt', {}, 'Schrijver'), el('dd', {}, m.creator || '—'),
-        el('dt', {}, 'Titel'), el('dd', {}, m.title || '—'),
-        el('dt', {}, 'Jaartal'), el('dd', {}, m.year || '—'),
-        el('dt', {}, 'Bronversie'), el('dd', {}, m.sourceVersion ? 'EPUB ' + m.sourceVersion : '—')));
+        el('dt', {}, t('metaCreator')), el('dd', {}, m.creator || '—'),
+        el('dt', {}, t('metaTitle')), el('dd', {}, m.title || '—'),
+        el('dt', {}, t('metaYear')), el('dd', {}, m.year || '—'),
+        el('dt', {}, t('metaSourceVersion')), el('dd', {}, m.sourceVersion ? 'EPUB ' + m.sourceVersion : '—')));
 
-    det.append(el('div', { class: 'section-title' }, 'Bevindingen origineel'),
-      data.issuesBefore.length ? issueList(data.issuesBefore) : el('p', { class: 'empty' }, 'Geen bevindingen.'));
+    det.append(el('div', { class: 'section-title' }, t('issuesBefore')),
+      data.issuesBefore.length ? issueList(data.issuesBefore) : el('p', { class: 'empty' }, t('noIssues')));
     if (data.conversionNotes.length) {
-      det.append(el('div', { class: 'section-title' }, 'Uitgevoerde conversiestappen'),
+      det.append(el('div', { class: 'section-title' }, t('conversionSteps')),
         el('ul', { class: 'notes' }, ...data.conversionNotes.map(n => el('li', {}, n))));
     }
     if (data.converted) {
-      det.append(el('div', { class: 'section-title' }, 'Bevindingen na conversie'),
-        data.issuesAfter.length ? issueList(data.issuesAfter) : el('p', { class: 'empty' }, 'Geen bevindingen.'));
+      det.append(el('div', { class: 'section-title' }, t('issuesAfter')),
+        data.issuesAfter.length ? issueList(data.issuesAfter) : el('p', { class: 'empty' }, t('noIssues')));
     }
     card.append(det);
   }
 
   function renderError(card, name, message) {
     card.replaceChildren(
-      el('div', { class: 'card-head' }, el('div', { class: 'file' }, name), el('span', { class: 'badge err' }, 'Mislukt')),
+      el('div', { class: 'card-head' }, el('div', { class: 'file' }, name), el('span', { class: 'badge err' }, t('failed'))),
       el('p', { class: 'summary' }, message));
   }
 
@@ -254,12 +564,12 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     const card = el('article', { class: 'card' },
       el('div', { class: 'card-head' },
         el('div', { class: 'file' }, file.name),
-        el('span', { class: 'badge busy' }, el('span', { class: 'spinner' }), 'Bezig…')));
+        el('span', { class: 'badge busy' }, el('span', { class: 'spinner' }), t('busy'))));
     results.prepend(card);
     toolbar.hidden = false;
 
-    if (!file.name.toLowerCase().endsWith('.epub')) return renderError(card, file.name, 'Alleen .epub-bestanden worden geaccepteerd.');
-    if (file.size > maxMb * 1024 * 1024) return renderError(card, file.name, `Bestand is groter dan ${maxMb} MB.`);
+    if (!file.name.toLowerCase().endsWith('.epub')) return renderError(card, file.name, t('errNotEpub'));
+    if (file.size > maxMb * 1024 * 1024) return renderError(card, file.name, t('errTooLarge', { max: maxMb }));
 
     const body = new FormData();
     body.append('file', file);
@@ -267,10 +577,10 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     try {
       const res = await fetch('api/process', { method: 'POST', body });
       const data = await res.json().catch(() => null);
-      if (!res.ok) return renderError(card, file.name, (data && (data.error || data.detail)) || `Serverfout (${res.status}).`);
+      if (!res.ok) return renderError(card, file.name, (data && (data.error || data.detail)) || t('errServer', { status: res.status }));
       render(card, data);
     } catch (e) {
-      renderError(card, file.name, 'Kan de server niet bereiken.');
+      renderError(card, file.name, t('errUnreachable'));
     }
   }
 
@@ -290,6 +600,16 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
       await new Promise(r => setTimeout(r, 400));
     }
   });
+
+  langSelect.value = lang;
+  langSelect.addEventListener('change', () => {
+    lang = SUPPORTED.includes(langSelect.value) ? langSelect.value : 'nl';
+    try { localStorage.setItem(STORAGE_KEY, lang); } catch (e) { /* negeren */ }
+    applyStaticTranslations();
+  });
+
+  // Eerste render met de standaardwaarden; api/config vult daarna aan.
+  applyStaticTranslations();
 })();
 </script>
 </body>
