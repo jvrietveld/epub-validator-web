@@ -4,3 +4,4 @@ obj/
 *.user
 *.tar
 *.tar.gz
+.DS_Store
