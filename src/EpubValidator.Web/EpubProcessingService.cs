@@ -89,8 +89,9 @@ public sealed partial class EpubProcessingService
 
     public string WorkDirectory => _options.WorkDirectory;
 
-    public async Task<ProcessResponse> ProcessAsync(Stream upload, string originalFileName, bool convert, CancellationToken ct)
+    public async Task<ProcessResponse> ProcessAsync(Stream upload, string originalFileName, bool convert, string lang, CancellationToken ct)
     {
+        L.Lang = lang;
         var jobId = Guid.NewGuid().ToString("N");
         var jobDir = Path.Combine(_options.WorkDirectory, jobId);
         var outDir = Path.Combine(jobDir, OutputDirName);
@@ -138,22 +139,21 @@ public sealed partial class EpubProcessingService
             var path = Path.Combine(outDir, name);
             File.Move(inputPath, path);
             return (new ProcessResponse(jobId, originalFileName, "compliant",
-                "Het bestand is al conform EPUB 3 en is hernoemd naar de standaardnaam.",
+                L.T("SUM_COMPLIANT"),
                 true, false, true, name, null, metadata, before, [], []), path);
         }
 
         if (!convert)
         {
             return (new ProcessResponse(jobId, originalFileName, "not-compliant",
-                "Het bestand is niet (volledig) conform EPUB 3. Conversie is overgeslagen (alleen valideren).",
+                L.T("SUM_NOT_COMPLIANT"),
                 false, false, false, null, null, metadata, before, [], []), null);
         }
 
         if (!result.CanAttemptConversion)
         {
             return (new ProcessResponse(jobId, originalFileName, "broken",
-                "Automatische conversie is niet mogelijk: het bestand is te ernstig beschadigd " +
-                "(bijvoorbeeld een ontbrekende of onleesbare container.xml of package-document).",
+                L.T("SUM_BROKEN"),
                 false, false, false, null, null, metadata, before, [], []), null);
         }
 
@@ -170,7 +170,7 @@ public sealed partial class EpubProcessingService
         {
             _logger.LogWarning(ex, "Conversie mislukt voor {File}", originalFileName);
             return (new ProcessResponse(jobId, originalFileName, "error",
-                $"Conversie mislukt: {StripPaths(ex.Message)}",
+                L.T("SUM_CONVERT_FAILED", StripPaths(ex.Message)),
                 false, false, false, null, null, metadata, before, [], []), null);
         }
 
@@ -181,11 +181,11 @@ public sealed partial class EpubProcessingService
         var response = revalidated.IsEpub3Compliant
             ? new ProcessResponse(jobId, originalFileName, "converted",
                 result.IsEpub3Compliant
-                    ? "Het bestand is gerepareerd (zie conversiestappen) en is conform EPUB 3."
-                    : "Het bestand is geconverteerd en is nu conform EPUB 3.",
+                    ? L.T("SUM_REPAIRED")
+                    : L.T("SUM_CONVERTED"),
                 false, true, true, outputName, null, metadata, before, notes, after)
             : new ProcessResponse(jobId, originalFileName, "converted-with-issues",
-                "Het bestand is geconverteerd, maar er resteren problemen die niet automatisch opgelost konden worden.",
+                L.T("SUM_CONVERTED_WITH_ISSUES"),
                 false, true, false, outputName, null, metadata, before, notes, after);
         return (response, outputPath);
     }
@@ -268,37 +268,38 @@ public sealed partial class EpubProcessingService
     {
         var sb = new StringBuilder();
         void Line(string text = "") => sb.Append(text).Append("\r\n");
+        void Field(string label, string value) => Line($"{label}: {value}");
         void Issues(string title, IReadOnlyList<IssueDto> issues)
         {
             Line(title);
-            if (issues.Count == 0) Line("  Geen bevindingen.");
-            foreach (var i in issues) Line($"  [{i.Severity.ToUpperInvariant()}] {i.Code}: {i.Message}");
+            if (issues.Count == 0) Line("  " + L.T("LOG_NO_FINDINGS"));
+            foreach (var i in issues) Line($"  [{L.T("SEV_" + i.Severity)}] {i.Code}: {i.Message}");
             Line();
         }
 
-        Line($"EpubValidator Web {AppVersion} - verwerkingslog");
+        Line(L.T("LOG_TITLE", AppVersion));
         Line(new string('=', 60));
-        Line($"Datum/tijd     : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-        Line($"Origineel      : {r.OriginalName}");
-        Line($"Resultaat      : {bookName}");
-        Line($"Cover          : {coverName ?? "geen cover-afbeelding gevonden"}");
-        Line($"Status         : {r.Status}");
-        Line($"Samenvatting   : {r.Summary}");
+        Field(L.T("LOG_DATETIME"), $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+        Field(L.T("LOG_ORIGINAL"), r.OriginalName);
+        Field(L.T("LOG_RESULT"), bookName);
+        Field(L.T("LOG_COVER"), coverName ?? L.T("LOG_NO_COVER"));
+        Field(L.T("LOG_STATUS"), r.Status);
+        Field(L.T("LOG_SUMMARY"), r.Summary);
         Line();
-        Line("Metadata");
-        Line($"  Schrijver    : {r.Metadata.Creator ?? "-"}");
-        Line($"  Titel        : {r.Metadata.Title ?? "-"}");
-        Line($"  Jaartal      : {r.Metadata.Year ?? "-"}");
-        Line($"  Bronversie   : {(r.Metadata.SourceVersion is { } v ? "EPUB " + v : "-")}");
+        Line(L.T("LOG_METADATA"));
+        Field("  " + L.T("LOG_CREATOR"), r.Metadata.Creator ?? "-");
+        Field("  " + L.T("LOG_TITLE_META"), r.Metadata.Title ?? "-");
+        Field("  " + L.T("LOG_YEAR"), r.Metadata.Year ?? "-");
+        Field("  " + L.T("LOG_SOURCEVERSION"), r.Metadata.SourceVersion is { } v ? "EPUB " + v : "-");
         Line();
-        Issues("Bevindingen origineel", r.IssuesBefore);
+        Issues(L.T("LOG_FINDINGS_BEFORE"), r.IssuesBefore);
         if (r.Converted)
         {
-            Line("Uitgevoerde conversiestappen");
-            if (r.ConversionNotes.Count == 0) Line("  Geen.");
+            Line(L.T("LOG_CONVERSION_STEPS"));
+            if (r.ConversionNotes.Count == 0) Line("  " + L.T("LOG_NONE"));
             foreach (var n in r.ConversionNotes) Line($"  - {n}");
             Line();
-            Issues("Bevindingen na conversie", r.IssuesAfter);
+            Issues(L.T("LOG_FINDINGS_AFTER"), r.IssuesAfter);
         }
         return sb.ToString();
     }

@@ -527,7 +527,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
         el('div', { class: 'info' },
           el('span', { class: 'name', title: t('newFileName') }, data.packageName),
           el('p', { class: 'contents' }, t('contains', { list: contents.join(' · ') }) + (data.coverName ? '' : t('noCover')))),
-        el('a', { class: 'btn', href: data.downloadUrl, download: data.packageName }, t('downloadZip'))));
+        el('a', { class: 'btn', href: data.downloadUrl + '?lang=' + encodeURIComponent(lang), download: data.packageName }, t('downloadZip'))));
     }
 
     const det = el('details', data.status === 'compliant' || data.status === 'converted' ? {} : { open: '' },
@@ -575,7 +575,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: .85rem; line-height: 
     body.append('file', file);
     body.append('mode', mode);
     try {
-      const res = await fetch('api/process', { method: 'POST', body });
+      const res = await fetch('api/process?lang=' + encodeURIComponent(lang), { method: 'POST', body });
       const data = await res.json().catch(() => null);
       if (!res.ok) return renderError(card, file.name, (data && (data.error || data.detail)) || t('errServer', { status: res.status }));
       render(card, data);

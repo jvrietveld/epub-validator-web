@@ -23,7 +23,7 @@ public static class EpubValidatorEngine
         if (!File.Exists(filePath))
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "FILE_NOT_FOUND", $"Bestand niet gevonden: {filePath}");
+            result.Add(Severity.Error, "FILE_NOT_FOUND", L.T("FILE_NOT_FOUND", filePath));
             return result;
         }
 
@@ -35,7 +35,7 @@ public static class EpubValidatorEngine
         catch (Exception ex)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "NOT_A_ZIP", $"Bestand is geen geldig zip/epub-archief: {ex.Message}");
+            result.Add(Severity.Error, "NOT_A_ZIP", L.T("NOT_A_ZIP", ex.Message));
             return result;
         }
 
@@ -60,36 +60,33 @@ public static class EpubValidatorEngine
     {
         if (archive.Entries.Count == 0)
         {
-            result.Add(Severity.Error, "EMPTY_ARCHIVE", "Het archief bevat geen bestanden.");
+            result.Add(Severity.Error, "EMPTY_ARCHIVE", L.T("EMPTY_ARCHIVE"));
             return;
         }
 
         var firstEntry = archive.Entries[0];
         if (firstEntry.FullName != "mimetype")
         {
-            result.Add(Severity.Error, "MIMETYPE_NOT_FIRST",
-                "Het bestand 'mimetype' is niet de eerste entry in het archief (vereist volgens de OCF-specificatie).");
+            result.Add(Severity.Error, "MIMETYPE_NOT_FIRST", L.T("MIMETYPE_NOT_FIRST"));
         }
 
         var mimetypeEntry = EpubXml.FindEntry(archive, "mimetype");
         if (mimetypeEntry == null)
         {
-            result.Add(Severity.Error, "MIMETYPE_MISSING", "Het verplichte bestand 'mimetype' ontbreekt.");
+            result.Add(Severity.Error, "MIMETYPE_MISSING", L.T("MIMETYPE_MISSING"));
             return;
         }
 
         if (mimetypeEntry.CompressedLength != mimetypeEntry.Length)
         {
             // Niet 100% waterdicht (compressie kan toevallig gelijk zijn), maar een goede indicator.
-            result.Add(Severity.Warning, "MIMETYPE_COMPRESSED",
-                "Het 'mimetype' bestand lijkt gecomprimeerd te zijn opgeslagen; dit moet ongecomprimeerd (Stored) zijn.");
+            result.Add(Severity.Warning, "MIMETYPE_COMPRESSED", L.T("MIMETYPE_COMPRESSED"));
         }
 
         var content = EpubXml.ReadAllText(mimetypeEntry);
         if (content != "application/epub+zip")
         {
-            result.Add(Severity.Error, "MIMETYPE_CONTENT",
-                $"De inhoud van 'mimetype' moet exact 'application/epub+zip' zijn, maar is: '{content.Trim()}'.");
+            result.Add(Severity.Error, "MIMETYPE_CONTENT", L.T("MIMETYPE_CONTENT", content.Trim()));
         }
     }
 
@@ -99,7 +96,7 @@ public static class EpubValidatorEngine
         if (entry == null)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "CONTAINER_MISSING", "Verplicht bestand META-INF/container.xml ontbreekt.");
+            result.Add(Severity.Error, "CONTAINER_MISSING", L.T("CONTAINER_MISSING"));
             return null;
         }
 
@@ -111,7 +108,7 @@ public static class EpubValidatorEngine
         catch (Exception ex)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "CONTAINER_INVALID_XML", $"META-INF/container.xml is geen geldige XML: {ex.Message}");
+            result.Add(Severity.Error, "CONTAINER_INVALID_XML", L.T("CONTAINER_INVALID_XML", ex.Message));
             return null;
         }
 
@@ -121,8 +118,7 @@ public static class EpubValidatorEngine
         if (rootFile == null)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "ROOTFILE_MISSING",
-                "container.xml bevat geen <rootfile> met media-type application/oebps-package+xml.");
+            result.Add(Severity.Error, "ROOTFILE_MISSING", L.T("ROOTFILE_MISSING"));
             return null;
         }
 
@@ -130,14 +126,14 @@ public static class EpubValidatorEngine
         if (string.IsNullOrWhiteSpace(fullPath))
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "ROOTFILE_NO_PATH", "Het <rootfile> element mist het verplichte full-path attribuut.");
+            result.Add(Severity.Error, "ROOTFILE_NO_PATH", L.T("ROOTFILE_NO_PATH"));
             return null;
         }
 
         if (EpubXml.FindEntry(archive, fullPath) == null)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "OPF_NOT_FOUND", $"Het package-document '{fullPath}' bestaat niet in het archief.");
+            result.Add(Severity.Error, "OPF_NOT_FOUND", L.T("OPF_NOT_FOUND", fullPath));
             return null;
         }
 
@@ -155,7 +151,7 @@ public static class EpubValidatorEngine
         catch (Exception ex)
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "OPF_INVALID_XML", $"Package-document is geen geldige XML: {ex.Message}");
+            result.Add(Severity.Error, "OPF_INVALID_XML", L.T("OPF_INVALID_XML", ex.Message));
             return;
         }
 
@@ -163,7 +159,7 @@ public static class EpubValidatorEngine
         if (package == null || package.Name.LocalName != "package")
         {
             result.IsFatallyBroken = true;
-            result.Add(Severity.Error, "OPF_NO_PACKAGE_ROOT", "Package-document mist het root-element <package>.");
+            result.Add(Severity.Error, "OPF_NO_PACKAGE_ROOT", L.T("OPF_NO_PACKAGE_ROOT"));
             return;
         }
 
@@ -171,18 +167,17 @@ public static class EpubValidatorEngine
         result.PackageVersion = version;
         if (string.IsNullOrWhiteSpace(version))
         {
-            result.Add(Severity.Error, "OPF_NO_VERSION", "Het <package> element mist het verplichte 'version' attribuut.");
+            result.Add(Severity.Error, "OPF_NO_VERSION", L.T("OPF_NO_VERSION"));
         }
         else if (!version.StartsWith("3"))
         {
-            result.Add(Severity.Error, "NOT_EPUB3_VERSION",
-                $"Package-versie is '{version}'; voor EPUB 3 conformiteit is versie '3.0' (of hoger) vereist.");
+            result.Add(Severity.Error, "NOT_EPUB3_VERSION", L.T("NOT_EPUB3_VERSION", version));
         }
 
         var metadata = package.Element(EpubXml.Opf + "metadata");
         if (metadata == null)
         {
-            result.Add(Severity.Error, "OPF_NO_METADATA", "Package-document mist het verplichte <metadata> element.");
+            result.Add(Severity.Error, "OPF_NO_METADATA", L.T("OPF_NO_METADATA"));
         }
         else
         {
@@ -195,16 +190,14 @@ public static class EpubValidatorEngine
             result.HasDcTermsModified = hasModified;
             if (!hasModified)
             {
-                result.Add(Severity.Error, "NO_DCTERMS_MODIFIED",
-                    "Metadata mist een <meta property=\"dcterms:modified\"> element (verplicht in EPUB 3).");
+                result.Add(Severity.Error, "NO_DCTERMS_MODIFIED", L.T("NO_DCTERMS_MODIFIED"));
             }
 
             // unique-identifier moet verwijzen naar een dc:identifier met dat id.
             var uniqueId = (string?)package.Attribute("unique-identifier");
             if (string.IsNullOrWhiteSpace(uniqueId))
             {
-                result.Add(Severity.Warning, "NO_UNIQUE_IDENTIFIER_ATTR",
-                    "Het <package> element mist het aanbevolen 'unique-identifier' attribuut.");
+                result.Add(Severity.Warning, "NO_UNIQUE_IDENTIFIER_ATTR", L.T("NO_UNIQUE_IDENTIFIER_ATTR"));
             }
             else
             {
@@ -212,8 +205,7 @@ public static class EpubValidatorEngine
                     .Any(id => (string?)id.Attribute("id") == uniqueId);
                 if (!matching)
                 {
-                    result.Add(Severity.Warning, "UNIQUE_IDENTIFIER_NOT_FOUND",
-                        $"Geen dc:identifier gevonden met id=\"{uniqueId}\" die overeenkomt met unique-identifier.");
+                    result.Add(Severity.Warning, "UNIQUE_IDENTIFIER_NOT_FOUND", L.T("UNIQUE_IDENTIFIER_NOT_FOUND", uniqueId));
                 }
             }
 
@@ -226,14 +218,14 @@ public static class EpubValidatorEngine
 
         if (manifest == null)
         {
-            result.Add(Severity.Error, "OPF_NO_MANIFEST", "Package-document mist het verplichte <manifest> element.");
+            result.Add(Severity.Error, "OPF_NO_MANIFEST", L.T("OPF_NO_MANIFEST"));
         }
         else
         {
             var items = manifest.Elements(EpubXml.Opf + "item").ToList();
             if (items.Count == 0)
             {
-                result.Add(Severity.Error, "MANIFEST_EMPTY", "Het <manifest> element bevat geen <item> entries.");
+                result.Add(Severity.Error, "MANIFEST_EMPTY", L.T("MANIFEST_EMPTY"));
             }
 
             foreach (var item in items)
@@ -244,8 +236,7 @@ public static class EpubValidatorEngine
 
                 if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(href) || string.IsNullOrWhiteSpace(mediaType))
                 {
-                    result.Add(Severity.Error, "MANIFEST_ITEM_INCOMPLETE",
-                        "Een <item> in de manifest mist id, href of media-type.");
+                    result.Add(Severity.Error, "MANIFEST_ITEM_INCOMPLETE", L.T("MANIFEST_ITEM_INCOMPLETE"));
                     continue;
                 }
 
@@ -254,8 +245,7 @@ public static class EpubValidatorEngine
                 var resolved = EpubXml.ResolveRelativePath(opfDir, href);
                 if (EpubXml.FindEntry(archive, resolved) == null)
                 {
-                    result.Add(Severity.Warning, "MANIFEST_FILE_MISSING",
-                        $"Bestand '{resolved}' uit manifest-item '{id}' is niet aanwezig in het archief.");
+                    result.Add(Severity.Warning, "MANIFEST_FILE_MISSING", L.T("MANIFEST_FILE_MISSING", resolved, id));
                 }
 
                 var properties = (string?)item.Attribute("properties");
@@ -272,8 +262,7 @@ public static class EpubValidatorEngine
 
             if (!result.HasNavDocument)
             {
-                result.Add(Severity.Error, "NO_NAV_DOCUMENT",
-                    "Er is geen navigatiedocument gevonden (manifest-item met properties=\"nav\"), verplicht in EPUB 3.");
+                result.Add(Severity.Error, "NO_NAV_DOCUMENT", L.T("NO_NAV_DOCUMENT"));
             }
         }
 
@@ -282,14 +271,14 @@ public static class EpubValidatorEngine
         var spine = package.Element(EpubXml.Opf + "spine");
         if (spine == null)
         {
-            result.Add(Severity.Error, "OPF_NO_SPINE", "Package-document mist het verplichte <spine> element.");
+            result.Add(Severity.Error, "OPF_NO_SPINE", L.T("OPF_NO_SPINE"));
         }
         else
         {
             var itemRefs = spine.Elements(EpubXml.Opf + "itemref").ToList();
             if (itemRefs.Count == 0)
             {
-                result.Add(Severity.Error, "SPINE_EMPTY", "Het <spine> element bevat geen <itemref> entries.");
+                result.Add(Severity.Error, "SPINE_EMPTY", L.T("SPINE_EMPTY"));
             }
 
             foreach (var itemRef in itemRefs)
@@ -297,8 +286,7 @@ public static class EpubValidatorEngine
                 var idref = (string?)itemRef.Attribute("idref");
                 if (string.IsNullOrWhiteSpace(idref) || !manifestIdsToHref.ContainsKey(idref))
                 {
-                    result.Add(Severity.Error, "SPINE_IDREF_INVALID",
-                        $"<itemref idref=\"{idref}\"> verwijst naar een onbekend manifest-item.");
+                    result.Add(Severity.Error, "SPINE_IDREF_INVALID", L.T("SPINE_IDREF_INVALID", idref));
                 }
             }
         }
@@ -372,7 +360,7 @@ public static class EpubValidatorEngine
         if (!hasValue)
         {
             result.Add(Severity.Error, "MISSING_" + label.Replace(":", "_").ToUpperInvariant(),
-                $"Verplicht metadata-element {label} ontbreekt of is leeg.");
+                L.T("MISSING_ELEMENT", label));
         }
     }
 }
