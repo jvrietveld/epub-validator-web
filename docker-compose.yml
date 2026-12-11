@@ -9,9 +9,23 @@ services:
     environment:
       EpubService__MaxUploadMegabytes: "200"
       EpubService__RetentionMinutes: "60"
+      EpubService__MaxConcurrentConversions: "4"
       TZ: "Europe/Amsterdam"   # tijdstempel in het log
     volumes:
       - epub-work:/data/work
+    # Hardening: ook op een intern netwerk verwerkt de service onbekende bestanden.
+    # Grenzen aan geheugen/CPU/processen dempen een eventuele zip bomb of overbelasting;
+    # de overige opties beperken wat een misbruikt proces in de container kan doen.
+    mem_limit: 1g
+    cpus: "1.5"
+    pids_limit: 200
+    read_only: true            # alleen de volumes/tmpfs hieronder zijn schrijfbaar
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
       # Het aspnet-image heeft geen curl/wget; bash' /dev/tcp volstaat voor een simpele check.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ok <&3"]

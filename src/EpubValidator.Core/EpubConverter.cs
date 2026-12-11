@@ -29,6 +29,14 @@ namespace EpubValidator;
 /// </summary>
 public static class EpubConverter
 {
+    /// <summary>
+    /// Bovengrens voor de totale gedecomprimeerde grootte van het geconverteerde
+    /// archief. Beschermt tegen "zip bombs" die bij het herschrijven naar schijf
+    /// enorm uitpakken. 2 GiB is ruim voldoende voor normale (ook rijk
+    /// geïllustreerde) epubs.
+    /// </summary>
+    private const long MaxTotalExtractedBytes = 2L * 1024 * 1024 * 1024;
+
     public static List<string> Convert(string inputPath, string outputPath, ValidationResult result)
     {
         var notes = new List<string>();
@@ -337,6 +345,10 @@ public static class EpubConverter
         using var outputStream = new FileStream(outputPath, FileMode.CreateNew);
         using var destArchive = new ZipArchive(outputStream, ZipArchiveMode.Create);
 
+        // Loopt op met elke gekopieerde (gedecomprimeerde) byte; begrenst de totale
+        // omvang van het resultaat zodat een zip bomb de schijf niet kan vullen.
+        long totalExtracted = 0;
+
         // 1. mimetype: altijd eerst en ongecomprimeerd, ongeacht de bron.
         var mimetypeEntry = destArchive.CreateEntry("mimetype", CompressionLevel.NoCompression);
         using (var mimetypeStream = mimetypeEntry.Open())
@@ -374,7 +386,7 @@ public static class EpubConverter
             var copiedEntry = destArchive.CreateEntry(entry.FullName, CompressionLevel.Optimal);
             using var sourceStream = entry.Open();
             using var destStream = copiedEntry.Open();
-            sourceStream.CopyTo(destStream);
+            totalExtracted += CopyBounded(sourceStream, destStream, MaxTotalExtractedBytes - totalExtracted);
         }
 
         // 3. Eventueel nieuw navigatiedocument toevoegen.
@@ -385,5 +397,26 @@ public static class EpubConverter
             using var navWriter = new StreamWriter(navStream, new UTF8Encoding(false));
             navWriter.Write(navContent);
         }
+    }
+
+    /// <summary>
+    /// Kopieert <paramref name="source"/> naar <paramref name="dest"/>, maar niet meer dan
+    /// <paramref name="remaining"/> bytes; bij overschrijding volgt een
+    /// <see cref="InvalidDataException"/>. Geeft het aantal gekopieerde bytes terug.
+    /// </summary>
+    private static long CopyBounded(Stream source, Stream dest, long remaining)
+    {
+        var buffer = new byte[81920];
+        long copied = 0;
+        int n;
+        while ((n = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (n > remaining)
+                throw new InvalidDataException(L.T("CONV_TOO_LARGE"));
+            dest.Write(buffer, 0, n);
+            copied += n;
+            remaining -= n;
+        }
+        return copied;
     }
 }

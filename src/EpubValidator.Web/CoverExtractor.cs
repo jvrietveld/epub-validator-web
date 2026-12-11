@@ -120,17 +120,32 @@ public static partial class CoverExtractor
         return m.Success ? Load(zip, Resolve(Dir(pagePath), Uri.UnescapeDataString(m.Groups["src"].Value))) : null;
     }
 
+    /// <summary>Maximale (gedecomprimeerde) grootte van een cover-afbeelding.</summary>
+    private const long MaxCoverBytes = 50L * 1024 * 1024;
+
     private static Cover? Load(ZipArchive zip, string path)
     {
         var mediaType = MediaTypeFor(path);
         if (mediaType is null) return null;
 
         var entry = Find(zip, path);
-        if (entry is null || entry.Length == 0 || entry.Length > 50 * 1024 * 1024) return null;
+        if (entry is null || entry.Length == 0) return null;
 
+        // Bewust op de werkelijk uitgepakte grootte begrenzen, niet op entry.Length:
+        // de uncompressed-size in de zip-header is door een aanvaller te vervalsen
+        // ("zip bomb"). Een te grote cover leveren we niet, maar hij blokkeert de
+        // verwerking niet (er is dan simpelweg geen voorvertoning).
         using var s = entry.Open();
         using var ms = new MemoryStream();
-        s.CopyTo(ms);
+        var buffer = new byte[81920];
+        int n;
+        while ((n = s.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (ms.Length + n > MaxCoverBytes) return null;
+            ms.Write(buffer, 0, n);
+        }
+        if (ms.Length == 0) return null;
+
         var ext = Path.GetExtension(path).ToLowerInvariant();
         return new Cover(ms.ToArray(), ext == ".jpeg" ? ".jpg" : ext, mediaType);
     }

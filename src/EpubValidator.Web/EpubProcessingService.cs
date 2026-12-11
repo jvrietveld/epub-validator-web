@@ -17,6 +17,14 @@ public sealed class EpubServiceOptions
 
     /// <summary>Hoe lang een resultaat downloadbaar blijft voordat het wordt opgeruimd.</summary>
     public int RetentionMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// Maximaal aantal uploads dat tegelijk verwerkt wordt. Valideren en converteren
+    /// is CPU- en schijfintensief; deze grens voorkomt dat een handvol gelijktijdige
+    /// uploads de server plat legt. Verzoeken daarboven wachten kort in de wachtrij
+    /// en krijgen anders HTTP 429.
+    /// </summary>
+    public int MaxConcurrentConversions { get; set; } = 4;
 }
 
 public sealed record IssueDto(string Severity, string Code, string Message);

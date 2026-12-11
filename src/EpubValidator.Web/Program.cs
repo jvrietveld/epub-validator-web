@@ -1,6 +1,8 @@
+using System.Threading.RateLimiting;
 using EpubValidator;
 using EpubValidator.Web;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.RateLimiting;
 
 // ---------------------------------------------------------------------------
 // EpubValidator.Web - webservice rond de bestaande EpubValidator-engine.
@@ -23,7 +25,22 @@ builder.Services.Configure<FormOptions>(f => f.MultipartBodyLengthLimit = maxByt
 builder.Services.AddSingleton<EpubProcessingService>();
 builder.Services.AddHostedService<CleanupService>();
 
+// Begrens het aantal gelijktijdige (CPU-/schijfintensieve) verwerkingen. Dit is de
+// belangrijkste rem tegen overbelasting, ook op een intern netwerk.
+builder.Services.AddRateLimiter(rl =>
+{
+    rl.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    rl.AddConcurrencyLimiter("process", c =>
+    {
+        c.PermitLimit = Math.Max(1, options.MaxConcurrentConversions);
+        c.QueueLimit = Math.Max(1, options.MaxConcurrentConversions) * 2;
+        c.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
+});
+
 var app = builder.Build();
+
+app.UseRateLimiter();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -78,7 +95,7 @@ app.MapPost("/api/process", async (HttpRequest request, EpubProcessingService se
         logger.LogError(ex, "Verwerken van {File} mislukt", file.FileName);
         return Results.Problem(L.T("ERR_PROCESS_FAILED"));
     }
-});
+}).RequireRateLimiting("process");
 
 app.MapGet("/api/download/{jobId}", (string jobId, EpubProcessingService service, HttpRequest request) =>
 {

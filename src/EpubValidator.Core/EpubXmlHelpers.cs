@@ -77,16 +77,76 @@ internal static class EpubXml
         return idx < 0 ? "" : path[..idx];
     }
 
+    /// <summary>
+    /// Bovengrens voor de gedecomprimeerde grootte van één zip-entry die we volledig
+    /// in het geheugen inlezen (XML, CSS, tekst). Beschermt tegen "zip bombs": een
+    /// entry die in het archief klein is maar uitgepakt enorm wordt. Legitieme
+    /// tekstbestanden in een epub blijven hier ruim onder.
+    /// </summary>
+    public const long MaxEntryBytes = 50L * 1024 * 1024;
+
+    /// <summary>
+    /// Opent een zip-entry met een harde leeslimiet: zodra er meer dan
+    /// <paramref name="maxBytes"/> bytes uit gelezen zijn, volgt een
+    /// <see cref="InvalidDataException"/>. Zo kan een (bewust te laag opgegeven)
+    /// uncompressed-size in de zip-header geen onbegrensd geheugengebruik veroorzaken.
+    /// </summary>
+    public static Stream OpenBounded(ZipArchiveEntry entry, long maxBytes)
+        => new LimitedStream(entry.Open(), maxBytes);
+
     public static XDocument LoadXml(ZipArchiveEntry entry)
     {
-        using var stream = entry.Open();
+        using var stream = OpenBounded(entry, MaxEntryBytes);
         return XDocument.Load(stream, LoadOptions.PreserveWhitespace);
     }
 
     public static string ReadAllText(ZipArchiveEntry entry)
     {
-        using var stream = entry.Open();
+        using var stream = OpenBounded(entry, MaxEntryBytes);
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// Alleen-lezen stream die een onderliggende stream doorgeeft, maar afbreekt zodra
+    /// er in totaal meer dan <c>maxBytes</c> bytes uit gelezen zijn.
+    /// </summary>
+    private sealed class LimitedStream(Stream inner, long maxBytes) : Stream
+    {
+        private long _read;
+
+        private int Track(int n)
+        {
+            _read += n;
+            if (_read > maxBytes)
+                throw new InvalidDataException(
+                    $"Een bestand in het archief is groter dan de toegestane {maxBytes} bytes (mogelijke zip bomb).");
+            return n;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Track(inner.Read(buffer, offset, count));
+        public override int Read(Span<byte> buffer) => Track(inner.Read(buffer));
+        public override int ReadByte()
+        {
+            var b = inner.ReadByte();
+            if (b >= 0) Track(1);
+            return b;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose();
+        }
     }
 }
