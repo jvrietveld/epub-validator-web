@@ -146,7 +146,7 @@ internal static class EpubXml
         protected override void Dispose(bool disposing)
         {
             if (disposing) inner.Dispose();
-            base.Dispose();
+            base.Dispose(disposing);
         }
     }
 }
